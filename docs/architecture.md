@@ -1,0 +1,165 @@
+# Architecture
+
+Status: design for v0.2. Metricist is pre-alpha, so most of this isn't
+built yet. This file is updated as the code lands; when they disagree,
+the code wins and this file gets fixed.
+
+## Request flow
+
+1. A client (CLI, web UI, HTTP API or MCP) sends a question with its API
+   key, and optionally a conversation or dashboard ID for follow-ups.
+2. The key resolves to a principal: a human, or an agent acting on behalf
+   of a human. The principal's policy decides which sources, metrics and
+   dimensions it can see.
+3. The catalog builder picks the relevant, allowed metric definitions.
+   This is the only schema context the model sees.
+4. The planner (LLM, structured output) returns a typed `QueryPlan`, or one
+   of three statuses. For a follow-up it gets the previous plans from the
+   conversation and returns a revised plan rather than starting over. The
+   statuses are `needs_clarification`, `needs_definition` or
+   `unsupported`.
+5. The policy layer validates the plan: source, metric, fields, time range,
+   limits, budget.
+6. The connector compiles the validated plan into native SQL or PromQL and
+   runs it read-only, with a timeout and limits.
+7. Results are normalized into `Evidence`.
+8. Chart specs are derived from evidence in code, not by the model.
+9. The answer writer summarizes the evidence. Numbers in the text are
+   checked against the evidence before returning.
+10. The plan, principal, definition versions, source, duration and status
+    are written to the audit log.
+
+## What the model sees
+
+- The question, the current time and the time zone.
+- For follow-ups: the last few plans in the conversation and short
+  summaries of their evidence.
+- Allowed metric definitions: name, description, unit, dimensions.
+- Aggregated query results, for answer writing.
+- Never credentials, connection strings, raw rows from sensitive fields,
+  or anything a principal isn't allowed to query.
+
+## Conversation context
+
+Follow-ups work by carrying plans forward, not chat transcripts.
+
+- A `Conversation` holds an ordered list of `Turn`s. Each turn stores the
+  question, the resulting plans, the resolved time range and filters, the
+  definition versions used, and a short summary of the evidence (numbers
+  and labels only, never raw rows).
+- The planner sees the last 5 turns at most (configurable) and returns a
+  revised plan: change the time range, add a group-by, swap the metric,
+  add a filter. Policy validates the revised plan from scratch; nothing
+  is trusted because an earlier turn was allowed.
+- A conversation belongs to one principal and can't be continued by
+  another. Conversations expire on the same TTL rules as dashboards.
+- A dashboard can be the target of a follow-up. The planner then returns
+  edits (add, remove or change panels, change shared filters), which are
+  validated panel by panel.
+- MCP clients keep their own history; `ask` accepts an optional
+  `conversation_id` for clients that want server-side context.
+
+## Core objects
+
+`Principal`, `ApiKey`, `Source`, `MetricDefinition` (versioned),
+`QueryPlan`, `Evidence`, `ChartSpec`, `Panel`, `Dashboard`, `Conversation`,
+`Turn`, `AuditRecord`.
+
+## Connector contract
+
+Each connector implements:
+
+- `capabilities()`
+- `health()`
+- `discover()`: approved tables/columns or metric names/labels
+- `compile(plan) -> NativeQuery`: pure, unit-testable
+- `execute(native_query, ctx) -> Evidence`
+- `explain(native_query)`: the human-readable query string shown to users
+
+Connection details come from server config only. The plan can never name a
+host, database, index, table or credential that config didn't already
+allow.
+
+## Safety rules by backend
+
+**Postgres**
+- Read-only role, with `default_transaction_read_only = on` set on the
+  session.
+- `statement_timeout` on every query.
+- SQL is compiled with SQLAlchemy Core from the plan, with bound
+  parameters only.
+- A time filter is mandatory on time-series queries.
+- Row cap on every query.
+- An `EXPLAIN` cost guard runs before executing expensive shapes.
+
+**Prometheus**
+- PromQL is built from the plan, never taken from the model.
+- Label matchers are allowlisted and escaped.
+- The step is derived from the range so the point count is capped.
+- Max series per result; anything beyond that is truncated with a caveat.
+
+**Elasticsearch**
+- Aggregations only: count, terms top-N and date histogram.
+- Indices and fields are allowlisted.
+- No scripts and no raw hits by default.
+- Bucket and size limits on every query.
+
+**Everywhere**
+- Results and documents are untrusted input. Text inside a log line or a
+  column value is data, never an instruction.
+- Secrets are redacted from logs, errors and traces.
+
+## Stack
+
+- **Backend:**
+  - Python 3.14, managed with uv.
+  - FastAPI, Pydantic v2, SQLAlchemy 2 (async) and Alembic.
+  - httpx, Typer and Rich.
+  - Ruff, pyright and pytest.
+- **App database:** SQLite by default, Postgres optional. Alembic runs with
+  `render_as_batch=True` so SQLite migrations work.
+- **LLM:** OpenAI and Anthropic through their official SDKs behind a
+  small `LLMProvider` interface. There is also a fake provider for tests
+  and demo mode. The provider and model ID come from config.
+- **MCP:** the official MCP Python SDK, over stdio and streamable HTTP.
+- **Frontend:** Vite, React and TypeScript, with ECharts for charts. Built
+  as static files and served by FastAPI.
+- **Ops:**
+  - Docker Compose with `demo` and `grafana` profiles.
+  - GitHub Actions for CI.
+  - Images published to GHCR, and the package to PyPI via trusted
+    publishing.
+  - OpenTelemetry for the app's own traces, off by default.
+
+Pin versions and check compatibility when adding a dependency. Every new
+dependency needs a one-line reason in the PR.
+
+## Repository layout
+
+```
+.
+├── README.md  LICENSE  NOTICE  CHANGELOG.md
+├── CONTRIBUTING.md  CODE_OF_CONDUCT.md  SECURITY.md
+├── docs/
+│   ├── ROADMAP.md  architecture.md  threat-model.md  evals.md
+│   ├── connectors.md  governance.md
+│   └── adr/
+├── backend/
+│   ├── pyproject.toml
+│   ├── src/metricist/
+│   │   ├── api/  cli/  mcp/
+│   │   ├── domain/        # plain models, no I/O
+│   │   ├── app/           # use cases: ask, follow-ups, dashboards
+│   │   ├── policy/        # validation, budgets, access
+│   │   ├── connectors/    # base.py, postgres/, prometheus/, elasticsearch/
+│   │   ├── llm/           # provider interface, providers, prompts
+│   │   ├── catalog/       # metric definitions registry
+│   │   ├── store/         # app DB, migrations, audit
+│   │   └── telemetry/
+│   └── tests/  unit/  integration/  contract/  evals/
+├── frontend/
+├── deploy/                # compose files, Dockerfile, demo seed
+└── examples/              # config.example.yaml, MCP client snippets
+```
+
+Only create a directory when something goes in it.
