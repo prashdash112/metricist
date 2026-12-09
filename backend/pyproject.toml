@@ -1,0 +1,38 @@
+[project]
+name = "metricist"
+version = "0.0.0"
+description = "On-demand observability for people and AI agents."
+license = "Apache-2.0"
+requires-python = ">=3.14"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pre-commit==4.7.0",
+    # The nodejs extra bundles Node so contributors don't need it installed.
+    "pyright[nodejs]==1.1.414",
+    "pytest==9.2.0",
+    "ruff==0.17.6",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.ruff]
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.pyright]
+include = ["src", "tests"]
+pythonVersion = "3.14"
+typeCheckingMode = "strict"
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers", "-m", "not integration"]
+markers = ["integration: needs the demo stack; run with -m integration"]
