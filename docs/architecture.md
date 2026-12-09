@@ -109,6 +109,29 @@ allow.
   column value is data, never an instruction.
 - Secrets are redacted from logs, errors and traces.
 
+## Operations
+
+**Health endpoints.** Both are unauthenticated and return no internal
+details.
+
+- `GET /healthz` (liveness): the process is up and answering. It never
+  checks dependencies, so a database outage doesn't get the process
+  restarted. Always 200 while the server runs.
+- `GET /readyz` (readiness): every registered dependency check passes
+  within 2 seconds. 200 `{"status": "ready"}`, or 503 with the names of
+  the failed checks. Connectors register their checks as they're added.
+
+**Request IDs.** Every HTTP request gets an `X-Request-ID`, echoed in the
+response and attached to each log line written while handling it. A
+caller's ID is kept only if it's 1 to 128 characters of `[A-Za-z0-9._-]`;
+otherwise a new one is generated.
+
+**Logs.** One JSON object per line on stderr, including uvicorn's access
+logs. Fields named like credentials (`authorization`, `cookie`,
+`password`, `secret`, `token`, `api_key`) are replaced with
+`[REDACTED]`, as are bearer and basic auth values, passwords in URLs and
+credential query parameters.
+
 ## Stack
 
 - **Backend:**
