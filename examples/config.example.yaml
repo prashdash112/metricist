@@ -1,0 +1,67 @@
+# Metricist server config.
+#
+# Copy this file and set the environment variables it references. Secrets
+# must be ${ENV_VAR} references: literal values are rejected, so a config
+# file never holds a password or key. Unknown keys are rejected too.
+#
+# Validate a file with: metricist check-config path/to/config.yaml
+
+# Format version of this file.
+version: 1
+
+# Data sources. Only the tables, columns, metrics and labels listed here
+# can be queried; everything else is denied.
+sources:
+  - name: app_db                    # lowercase, used to refer to the source
+    kind: postgres
+    # Connection string for a read-only role, for example
+    # postgresql://metricist_ro:changeme-local-only@localhost:5432/app
+    dsn: ${METRICIST_APP_DB_DSN}
+    tables:
+      - name: logins                # optionally schema-qualified: public.logins
+        time_column: occurred_at    # needed for time-series questions
+        columns:
+          - occurred_at
+          - user_id
+          - success
+          - method
+          - region
+      - name: users
+        time_column: created_at
+        columns:
+          - created_at
+          - plan
+          - region
+          # Sensitive fields are never sent to the model or used as a
+          # dimension.
+          - name: email
+            sensitive: true
+
+  - name: metrics
+    kind: prometheus
+    url: http://localhost:9090
+    metrics:
+      - name: http_requests_total
+        labels: [service, method, status]
+      - name: http_request_duration_seconds
+        labels: [service, method]
+      - name: errors_total
+        labels: [service, kind]
+
+catalog:
+  # Metric definitions file, relative to this config file.
+  path: catalog.yaml
+
+# Limits applied to every query. These are the defaults.
+policy:
+  max_time_range_days: 90           # longest window one query may cover
+  max_rows: 10000                   # row cap for SQL results
+  max_series: 500                   # series cap for Prometheus results
+  query_timeout_seconds: 30
+
+# Optional. Typed queries work without it; plain-English questions need it.
+llm:
+  provider: anthropic               # anthropic, openai or fake
+  model: your-model-id              # model ID from your provider
+  api_key: ${METRICIST_LLM_API_KEY}
+  timeout_seconds: 30
