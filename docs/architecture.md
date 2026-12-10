@@ -111,6 +111,16 @@ allow.
 
 ## Operations
 
+**Config.** One YAML file, documented in
+[`examples/config.example.yaml`](../examples/config.example.yaml) and
+validated with `metricist check-config`. It lists sources with their
+allowlisted tables, columns, metrics and labels (any of which can be
+marked `sensitive: true`), the catalog path, policy limits and LLM
+settings. Unknown keys are errors. Secrets must be `${ENV_VAR}`
+references, resolved at load time and held as values that print as
+`**********`. Error messages name the setting's location, never its
+value.
+
 **Health endpoints.** Both are unauthenticated and return no internal
 details.
 
