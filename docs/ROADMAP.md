@@ -81,6 +81,8 @@ What it is not:
 - Export to Grafana dashboard JSON.
 - A minimal Elasticsearch connector (aggregations only) and dashboards
   that mix sources.
+- Joins along relationships an admin declares in config, and questions
+  that combine results from different sources (merged in code).
 - A Docker Compose demo, plus a demo mode that needs no API key.
 
 ### Not in v0.2
