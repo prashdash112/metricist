@@ -21,6 +21,14 @@ from pydantic import (
     model_validator,
 )
 
+from metricist.domain.names import (
+    Identifier,
+    LabelName,
+    MetricName,
+    TableName,
+    require_unique,
+)
+
 
 class ConfigError(Exception):
     """The config file is missing, unreadable or invalid."""
@@ -46,18 +54,6 @@ def _resolve_secret(value: object, info: ValidationInfo) -> SecretStr:
 
 
 Secret = Annotated[SecretStr, BeforeValidator(_resolve_secret)]
-Identifier = Annotated[str, Field(pattern=r"^[a-z_][a-z0-9_]*$", max_length=63)]
-TableName = Annotated[
-    str, Field(pattern=r"^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?$", max_length=127)
-]
-MetricName = Annotated[str, Field(pattern=r"^[a-zA-Z_:][a-zA-Z0-9_:]*$")]
-LabelName = Annotated[str, Field(pattern=r"^[a-zA-Z_][a-zA-Z0-9_]*$")]
-
-
-def _require_unique(names: list[str], what: str) -> None:
-    duplicates = sorted({name for name in names if names.count(name) > 1})
-    if duplicates:
-        raise ValueError(f"duplicate {what}: {', '.join(duplicates)}")
 
 
 class _Strict(BaseModel):
@@ -95,7 +91,7 @@ class Table(_Strict):
     @model_validator(mode="after")
     def _check_columns(self) -> Self:
         names = [column.name for column in self.columns]
-        _require_unique(names, "column names")
+        require_unique(names, "column names")
         if self.time_column is not None and self.time_column not in names:
             raise ValueError("time_column must be one of the table's columns")
         return self
@@ -109,7 +105,7 @@ class PostgresSource(_Strict):
 
     @model_validator(mode="after")
     def _check_tables(self) -> Self:
-        _require_unique([table.name for table in self.tables], "table names")
+        require_unique([table.name for table in self.tables], "table names")
         return self
 
 
@@ -121,7 +117,7 @@ class PrometheusMetric(_Strict):
 
     @model_validator(mode="after")
     def _check_labels(self) -> Self:
-        _require_unique([label.name for label in self.labels], "label names")
+        require_unique([label.name for label in self.labels], "label names")
         return self
 
 
@@ -133,7 +129,7 @@ class PrometheusSource(_Strict):
 
     @model_validator(mode="after")
     def _check_metrics(self) -> Self:
-        _require_unique([metric.name for metric in self.metrics], "metric names")
+        require_unique([metric.name for metric in self.metrics], "metric names")
         return self
 
 
@@ -181,7 +177,7 @@ class Config(_Strict):
 
     @model_validator(mode="after")
     def _check_sources(self) -> Self:
-        _require_unique([source.name for source in self.sources], "source names")
+        require_unique([source.name for source in self.sources], "source names")
         return self
 
 

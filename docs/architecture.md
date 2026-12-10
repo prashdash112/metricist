@@ -65,6 +65,23 @@ Follow-ups work by carrying plans forward, not chat transcripts.
 `QueryPlan`, `Evidence`, `ChartSpec`, `Panel`, `Dashboard`, `Conversation`,
 `Turn`, `AuditRecord`.
 
+They live in `metricist.domain` as immutable Pydantic models that reject
+unknown fields. A `QueryPlan` is either a Postgres or a Prometheus plan,
+chosen by its `kind`, with aggregations from a closed list and hard
+ceilings on limits, filters and group-bys; config can only set lower
+limits.
+
+## Import rules
+
+- `domain/` imports only the standard library, Pydantic and other
+  `domain` modules. No SQLAlchemy, HTTP clients, LLM SDKs, FastAPI or
+  `metricist.config`. A unit test enforces this.
+- Every other package may import `domain`; `domain` imports nothing from
+  them.
+- Vendor libraries stay at the edges: database and HTTP clients in
+  `connectors/`, LLM SDKs in `llm/providers/`, the app database in
+  `store/`, FastAPI in `api/`.
+
 ## Connector contract
 
 Each connector implements:
