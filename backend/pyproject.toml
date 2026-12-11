@@ -39,7 +39,7 @@ target-version = "py314"
 select = ["E", "F", "W", "I", "B", "UP"]
 
 [tool.pyright]
-include = ["src", "tests"]
+include = ["src", "tests", "../deploy"]
 pythonVersion = "3.14"
 typeCheckingMode = "strict"
 venvPath = "."

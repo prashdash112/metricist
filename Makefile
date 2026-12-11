@@ -7,12 +7,12 @@ install:
 	cd backend && uv sync --locked
 
 fmt:
-	$(RUN) ruff format .
-	$(RUN) ruff check --fix .
+	$(RUN) ruff format . ../deploy
+	$(RUN) ruff check --fix . ../deploy
 
 lint:
-	$(RUN) ruff check .
-	$(RUN) ruff format --check .
+	$(RUN) ruff check . ../deploy
+	$(RUN) ruff format --check . ../deploy
 
 types:
 	$(RUN) pyright

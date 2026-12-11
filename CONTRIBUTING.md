@@ -24,8 +24,8 @@ every pull request.
 ### Demo database and integration tests
 
 The demo stack needs Docker with Compose v2. It runs Postgres on
-`127.0.0.1:5433`, seeded with synthetic data described in
-[deploy/demo/DATA.md](deploy/demo/DATA.md).
+`127.0.0.1:5433` and Prometheus on `127.0.0.1:9090`, seeded with synthetic
+data described in [deploy/demo/DATA.md](deploy/demo/DATA.md).
 
 ```sh
 make demo-up                          # start and seed; waits until ready

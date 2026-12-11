@@ -1,0 +1,4 @@
+# The demo Prometheus only serves backfilled history. It scrapes nothing:
+# fresh samples would move retention forward and drop the demo data.
+global:
+  evaluation_interval: 1m

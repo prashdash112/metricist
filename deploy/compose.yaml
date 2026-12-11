@@ -29,5 +29,64 @@ services:
       retries: 30
       start_period: 120s
 
+  # Writes the synthetic metrics once; skipped when already backfilled.
+  prometheus-generate:
+    profiles: [demo]
+    image: python:3.14.10-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+    environment:
+      DEMO_ANCHOR: ${DEMO_ANCHOR:-}
+    volumes:
+      - ./demo/prometheus/generate.py:/demo/generate.py:ro
+      - prometheus-input:/input
+    entrypoint: ["sh", "-c"]
+    command:
+      - test -e /input/done || python /demo/generate.py /input/metrics.om
+
+  prometheus-backfill:
+    profiles: [demo]
+    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    user: root
+    depends_on:
+      prometheus-generate:
+        condition: service_completed_successfully
+    volumes:
+      - prometheus-input:/input
+      - prometheus-data:/prometheus
+    entrypoint: ["sh", "-c"]
+    # Long blocks mean fewer passes over the input file.
+    command:
+      - |
+        set -eu
+        test -e /input/done && exit 0
+        promtool tsdb create-blocks-from openmetrics --max-block-duration=486h \
+          /input/metrics.om /prometheus
+        chown -R 65534:65534 /prometheus
+        rm /input/metrics.om
+        touch /input/done
+
+  prometheus:
+    profiles: [demo]
+    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    depends_on:
+      prometheus-backfill:
+        condition: service_completed_successfully
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=180d
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./demo/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/ready"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
 volumes:
   postgres-data:
+  prometheus-input:
+  prometheus-data:
