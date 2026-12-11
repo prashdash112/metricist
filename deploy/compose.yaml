@@ -1,0 +1,33 @@
+name: metricist
+
+services:
+  postgres:
+    profiles: [demo]
+    image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    environment:
+      POSTGRES_USER: metricist_admin
+      POSTGRES_PASSWORD: ${DEMO_ADMIN_PASSWORD:-changeme-local-only}
+      POSTGRES_DB: app
+      DEMO_RO_PASSWORD: ${DEMO_RO_PASSWORD:-changeme-local-only}
+      DEMO_ANCHOR: ${DEMO_ANCHOR:-}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - ./demo/postgres:/demo:ro
+      - ./demo/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      # TCP only comes up after init scripts finish, so healthy means seeded.
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$$POSTGRES_PASSWORD" psql -h 127.0.0.1
+          -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -tAc 'SELECT 1 FROM meta.seed'
+          | grep -q 1
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 120s
+
+volumes:
+  postgres-data:

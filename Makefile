@@ -1,6 +1,7 @@
 RUN := cd backend && uv run --locked
+COMPOSE := docker compose -f deploy/compose.yaml --profile demo
 
-.PHONY: install fmt lint types test check
+.PHONY: install fmt lint types test check demo-up demo-down test-integration
 
 install:
 	cd backend && uv sync --locked
@@ -20,3 +21,14 @@ test:
 	$(RUN) pytest
 
 check: lint types test
+
+# Starts the demo databases and waits until they're seeded.
+demo-up:
+	$(COMPOSE) up -d --wait
+
+# Stops them and deletes their data; the next demo-up seeds again.
+demo-down:
+	$(COMPOSE) down -v
+
+test-integration:
+	$(RUN) pytest -m integration

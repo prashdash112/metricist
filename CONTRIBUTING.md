@@ -21,6 +21,20 @@ make check                            # lint, format check, types, tests
 `make fmt` formats and auto-fixes what it can. CI runs `make check` on
 every pull request.
 
+### Demo database and integration tests
+
+The demo stack needs Docker with Compose v2. It runs Postgres on
+`127.0.0.1:5433`, seeded with synthetic data described in
+[deploy/demo/DATA.md](deploy/demo/DATA.md).
+
+```sh
+make demo-up                          # start and seed; waits until ready
+make test-integration                 # tests marked `integration`
+make demo-down                        # stop and delete the data
+```
+
+The integration tests also run in CI.
+
 ## Conduct and security
 
 Participation is covered by the [Code of Conduct](CODE_OF_CONDUCT.md).

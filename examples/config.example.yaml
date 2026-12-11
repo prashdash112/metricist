@@ -14,8 +14,9 @@ version: 1
 sources:
   - name: app_db                    # lowercase, used to refer to the source
     kind: postgres
-    # Connection string for a read-only role, for example
-    # postgresql://metricist_ro:changeme-local-only@localhost:5432/app
+    # Connection string for a read-only role. For the demo database
+    # (make demo-up):
+    # postgresql://metricist_ro:changeme-local-only@127.0.0.1:5433/app
     dsn: ${METRICIST_APP_DB_DSN}
     tables:
       - name: logins                # optionally schema-qualified: public.logins
