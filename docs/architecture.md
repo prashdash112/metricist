@@ -97,6 +97,21 @@ Connection details come from server config only. The plan can never name a
 host, database, index, table or credential that config didn't already
 allow.
 
+`compile` rejects a plan for another source or kind, or one that names
+anything outside the allowlist, with `InvalidPlan`. Sensitive fields may
+only be counted distinct; grouping, filtering or aggregating them any
+other way raises `AccessDenied`. Results over the row cap come back
+truncated, with a caveat saying so.
+
+Connectors raise only typed errors from `connectors/errors.py`:
+`ConnectorTimeout`, `ConnectorUnavailable`, `InvalidPlan`, `AccessDenied`
+and `ResultTooLarge`. Each has a stable `code` for the API to map, and a
+message that never contains hosts, credentials or driver output.
+
+Every connector passes the shared suite in `tests/contract/`. A fake
+in-memory connector passes it too and stands in for real sources in unit
+tests.
+
 ## Safety rules by backend
 
 **Postgres**
