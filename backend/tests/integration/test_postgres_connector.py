@@ -3,6 +3,7 @@
 import asyncio
 import os
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -16,6 +17,8 @@ from metricist.connectors.errors import (
     ConnectorUnavailable,
 )
 from metricist.connectors.postgres import PostgresConnector
+from metricist.connectors.postgres.compiler import driver_params
+from metricist.domain.plan import PostgresPlan
 
 pytestmark = pytest.mark.integration
 
@@ -42,6 +45,11 @@ TABLES: list[dict[str, Any]] = [
         "name": "users",
         "time_column": "created_at",
         "columns": ["created_at", "plan", {"name": "email", "sensitive": True}],
+    },
+    {
+        "name": "api_requests",
+        "time_column": "occurred_at",
+        "columns": ["occurred_at", "service", "status", "duration_ms"],
     },
     {"name": "no_such_table", "columns": ["id"]},
 ]
@@ -76,8 +84,9 @@ def test_healthy_database_reports_ok() -> None:
 
 def test_discovery_lists_only_allowlisted_columns_that_exist() -> None:
     discovery: Discovery = run(lambda c: c.discover())
-    assert [entity.name for entity in discovery.entities] == ["logins", "users"]
-    logins, users = discovery.entities
+    names = [entity.name for entity in discovery.entities]
+    assert names == ["logins", "users", "api_requests"]
+    logins, users, _ = discovery.entities
     assert [f.name for f in logins.fields] == [
         "occurred_at",
         "region",
@@ -134,3 +143,85 @@ def test_connection_failures_are_typed_and_secret_free(dsn: str, message: str) -
     ]
     for shown in (health.detail or "", str(caught.value)):
         assert not any(leak in shown for leak in leaks), shown
+
+
+def plan(**fields: Any) -> PostgresPlan:
+    # The demo data ends yesterday, so the last 30 days are always seeded.
+    end = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+    window = {"start": end - timedelta(days=30), "end": end}
+    defaults: dict[str, Any] = {"kind": "postgres", "source": "app"}
+    return PostgresPlan.model_validate(defaults | {"time_range": window} | fields)
+
+
+SHAPES: dict[str, PostgresPlan] = {
+    "count-by-day-and-region": plan(
+        table="logins", aggregation="count", bucket="day", group_by=["region"]
+    ),
+    "failed-logins-top-methods": plan(
+        table="logins",
+        aggregation="count",
+        group_by=["method"],
+        limit=2,
+        filters=[
+            {"field": "success", "op": "eq", "value": False},
+            {"field": "region", "op": "in", "value": ["eu-west", "us-east"]},
+        ],
+    ),
+    "p95-latency-by-hour-and-service": plan(
+        table="api_requests",
+        aggregation="percentile",
+        column="duration_ms",
+        percentile=0.95,
+        bucket="hour",
+        group_by=["service"],
+    ),
+    "avg-latency-of-errors": plan(
+        table="api_requests",
+        aggregation="avg",
+        column="duration_ms",
+        filters=[
+            {"field": "status", "op": "gte", "value": 500},
+            {"field": "service", "op": "not_in", "value": ["billing"]},
+        ],
+    ),
+    "max-latency-by-week": plan(
+        table="api_requests", aggregation="max", column="duration_ms", bucket="week"
+    ),
+    "distinct-emails-by-month": plan(
+        table="users", aggregation="count_distinct", column="email", bucket="month"
+    ),
+}
+
+
+async def rows_for(c: PostgresConnector, p: PostgresPlan) -> list[dict[str, Any]]:
+    await c.discover()
+    query = c.compile(p)
+    async with c.connect() as conn:
+        result = await conn.execute(text(query.text), driver_params(query))
+        return [dict(row) for row in result.mappings()]
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_compiled_shapes_run_on_the_demo_database(shape: str) -> None:
+    p = SHAPES[shape]
+    rows = run(lambda c: rows_for(c, p))
+    assert rows
+    expected = [*(["bucket"] if p.bucket else []), *p.group_by, "value"]
+    assert all(list(row) == expected for row in rows)
+    assert len(rows) <= p.limit
+
+
+def test_top_n_returns_the_largest_groups_first() -> None:
+    rows = run(lambda c: rows_for(c, SHAPES["failed-logins-top-methods"]))
+    values = [row["value"] for row in rows]
+    assert len(values) == 2 and values == sorted(values, reverse=True)
+
+
+def test_hostile_filter_values_are_only_compared_as_data() -> None:
+    hostile = plan(
+        table="logins",
+        aggregation="count",
+        filters=[{"field": "region", "op": "eq", "value": "x'; DROP TABLE logins; --"}],
+    )
+    assert run(lambda c: rows_for(c, hostile)) == [{"value": 0}]
+    assert run(lambda c: rows_for(c, SHAPES["count-by-day-and-region"]))
