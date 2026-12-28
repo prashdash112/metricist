@@ -1,4 +1,3 @@
-from datetime import UTC, datetime
 from typing import Any, get_args
 
 import pytest
@@ -12,8 +11,7 @@ from metricist.connectors.postgres.connector import (
     sqlstate,
     translate_error,
 )
-from metricist.domain.plan import PostgresAggregation, PostgresPlan
-from metricist.domain.time_range import TimeRange
+from metricist.domain.plan import PostgresAggregation
 
 PASSWORD = "changeme-local-only"
 DSN = f"postgresql://metricist_ro:{PASSWORD}@db.internal:5433/app"
@@ -144,18 +142,3 @@ def test_driver_errors_become_typed_errors_without_driver_text(
     assert message in error.message
     for leak in ("db.internal", "metricist_ro", "failed"):
         assert leak not in str(error)
-
-
-def test_query_building_is_not_available_yet() -> None:
-    plan = PostgresPlan(
-        kind="postgres",
-        source="app",
-        table="logins",
-        aggregation="count",
-        time_range=TimeRange(
-            start=datetime(2026, 11, 1, tzinfo=UTC),
-            end=datetime(2026, 12, 1, tzinfo=UTC),
-        ),
-    )
-    with pytest.raises(NotImplementedError):
-        PostgresConnector(source()).compile(plan)

@@ -1,4 +1,4 @@
-"""Connections, health and discovery for one Postgres source.
+"""Connections, health, discovery and compiling for one Postgres source.
 
 Every pooled connection is opened read-only with a statement timeout, so
 nothing sent through it can write or run unbounded, whatever the compiler
@@ -27,15 +27,18 @@ from metricist.connectors.base import (
     ExecutionContext,
     Health,
     NativeQuery,
+    check_plan,
 )
 from metricist.connectors.errors import (
     AccessDenied,
     ConnectorError,
     ConnectorTimeout,
     ConnectorUnavailable,
+    InvalidPlan,
 )
+from metricist.connectors.postgres.compiler import compile_plan
 from metricist.domain.evidence import Evidence
-from metricist.domain.plan import PostgresAggregation, QueryPlan
+from metricist.domain.plan import PostgresAggregation, PostgresPlan, QueryPlan
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +55,7 @@ _COLUMNS = text(
     " FROM information_schema.columns"
     " WHERE (table_schema || '.' || table_name) IN :tables"
 ).bindparams(bindparam("tables", expanding=True))
+_TIMESCALE = text("SELECT 1 FROM pg_extension WHERE extname = 'timescaledb'")
 
 
 def engine_url(dsn: str) -> URL:
@@ -143,6 +147,13 @@ def translate_error(source: str, error: BaseException) -> ConnectorError:
 class PostgresConnector(Connector):
     def __init__(self, source: PostgresSource) -> None:
         self._source = source
+        # Until discover() narrows it to what exists, plans are checked
+        # against the config allowlist alone.
+        self._discovery = build_discovery(
+            source,
+            {qualified(t.name): {c.name for c in t.columns} for t in source.tables},
+        )
+        self._timescale = False
         try:
             url = engine_url(source.dsn.get_secret_value())
         except ValueError as error:
@@ -186,14 +197,21 @@ class PostgresConnector(Connector):
         tables = sorted({qualified(table.name) for table in self._source.tables})
         async with self.connect() as conn:
             rows = (await conn.execute(_COLUMNS, {"tables": tables})).all()
+            timescale = (await conn.scalar(_TIMESCALE)) is not None
         present: dict[str, set[str]] = {}
         for schema, table, column in rows:
             present.setdefault(f"{schema}.{table}", set()).add(column)
-        return build_discovery(self._source, present)
+        self._discovery = build_discovery(self._source, present)
+        self._timescale = timescale
+        return self._discovery
 
     def compile(self, plan: QueryPlan) -> NativeQuery:
-        """Not built yet: Postgres plans can't be compiled."""
-        raise NotImplementedError("Postgres plans can't be compiled yet")
+        entity = check_plan(
+            plan, source=self.name, kind="postgres", discovery=self._discovery
+        )
+        if not isinstance(plan, PostgresPlan):  # check_plan already ensures this
+            raise InvalidPlan(self.name, "not a Postgres plan")
+        return compile_plan(plan, entity, timescale=self._timescale)
 
     async def execute(self, query: NativeQuery, ctx: ExecutionContext) -> Evidence:
         """Not built yet: Postgres queries can't be run."""

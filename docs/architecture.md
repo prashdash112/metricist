@@ -129,6 +129,15 @@ tests.
 - Driver errors become typed errors; only the SQLSTATE code is logged.
 - SQL is compiled with SQLAlchemy Core from the plan, with bound
   parameters only.
+- Each plan becomes one `SELECT`: the aggregation (`count`,
+  `count(DISTINCT)`, `sum`, `avg`, `min`, `max` or `percentile_cont`), an
+  optional time bucket (`date_trunc`, or `time_bucket` when TimescaleDB
+  is installed), the group-by columns, the time range on the table's time
+  column, and the filters joined with `AND`. Only names from the
+  allowlist and fixed keywords appear in the SQL text.
+- Bucketed results are ordered by time. Grouped results without a bucket
+  are ordered by value, largest first, so the plan's `limit` gives the
+  top N.
 - A time filter is mandatory on time-series queries.
 - Row cap on every query.
 - An `EXPLAIN` cost guard runs before executing expensive shapes.
