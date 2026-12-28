@@ -46,6 +46,9 @@ class DiscoveredEntity(DomainModel):
 
     name: str = Field(min_length=1)
     fields: list[DiscoveredField] = []
+    # The column a plan's time range filters on. Tables without one can't
+    # answer time-series questions.
+    time_column: str | None = None
 
     def field(self, name: str) -> DiscoveredField | None:
         return next((f for f in self.fields if f.name == name), None)
@@ -109,6 +112,10 @@ class Connector(ABC):
     def explain(self, query: NativeQuery) -> str:
         """The query as shown to users, and as recorded in `Evidence.query`."""
         return query.text
+
+    async def close(self) -> None:
+        """Release connections and clients. Safe to call more than once."""
+        return None
 
 
 def check_plan(

@@ -19,7 +19,7 @@ sources:
     # postgresql://metricist_ro:changeme-local-only@127.0.0.1:5433/app
     dsn: ${METRICIST_APP_DB_DSN}
     tables:
-      - name: logins                # optionally schema-qualified: public.logins
+      - name: logins                # unqualified means public.logins
         time_column: occurred_at    # needed for time-series questions
         columns:
           - occurred_at

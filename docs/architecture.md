@@ -92,6 +92,10 @@ Each connector implements:
 - `compile(plan) -> NativeQuery`: pure, unit-testable
 - `execute(native_query, ctx) -> Evidence`
 - `explain(native_query)`: the human-readable query string shown to users
+- `close()`: releases pooled connections and clients
+
+Discovery also names each table's time column, which time-series plans
+filter on.
 
 Connection details come from server config only. The plan can never name a
 host, database, index, table or credential that config didn't already
@@ -115,9 +119,14 @@ tests.
 ## Safety rules by backend
 
 **Postgres**
-- Read-only role, with `default_transaction_read_only = on` set on the
-  session.
-- `statement_timeout` on every query.
+- Read-only role, and the connector also sets
+  `default_transaction_read_only = on` and a 30 second
+  `statement_timeout` on every pooled connection, so a role that could
+  write still can't.
+- `statement_timeout` on every query, never above that ceiling.
+- Discovery lists only configured tables and columns that exist and the
+  role can read. Unqualified table names are in the `public` schema.
+- Driver errors become typed errors; only the SQLSTATE code is logged.
 - SQL is compiled with SQLAlchemy Core from the plan, with bound
   parameters only.
 - A time filter is mandatory on time-series queries.
