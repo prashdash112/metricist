@@ -5,9 +5,11 @@ description = "On-demand observability for people and AI agents."
 license = "Apache-2.0"
 requires-python = ">=3.14"
 dependencies = [
+    "asyncpg==0.32.0",
     "fastapi==0.165.2",
     "pydantic==2.14.4",
     "pyyaml==6.0.4",
+    "sqlalchemy[asyncio]==2.1.10",
     "typer==0.29.3",
     "uvicorn==0.55.0",
 ]
@@ -19,7 +21,6 @@ metricist = "metricist.cli.main:app"
 dev = [
     # Its pytest plugin runs the async contract tests.
     "anyio==4.16.0",
-    "asyncpg==0.32.0",
     "asyncpg-stubs==0.32.0",
     "httpx2==2.17.2",
     "pre-commit==4.7.0",
