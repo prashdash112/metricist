@@ -116,6 +116,23 @@ Every connector passes the shared suite in `tests/contract/`. A fake
 in-memory connector passes it too and stands in for real sources in unit
 tests.
 
+## Policy and the query path
+
+`policy.validate(plan, principal)` (`policy/engine.py`) decides whether a
+plan may run, from the server config alone: the source exists and has the
+plan's kind, the table or metric and every field are allowlisted,
+sensitive fields are only counted distinct, Postgres tables have a time
+column, the range is within `max_time_range_days`, and the plan's limit
+is within `max_rows` (SQL) or `max_series` (Prometheus). It returns the
+execution limits, or a `PolicyViolation` with a reason safe to show.
+Per-principal rules come later.
+
+`app/query.py` is the only path from a request to a connector: policy,
+then compile and execute, then an audit record. Rejections by policy or
+by the source are recorded as `rejected`, source failures as `error`. A
+test keeps API, CLI and MCP code from importing connectors, so nothing can
+skip this path. See [`threat-model.md`](threat-model.md).
+
 ## Safety rules by backend
 
 **Postgres**
