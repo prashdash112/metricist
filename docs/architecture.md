@@ -153,6 +153,18 @@ tests.
   point timestamps.
 
 **Prometheus**
+- One pooled HTTP client per source, with a 5 second connect and 30
+  second read timeout. Queries also send Prometheus's own `timeout`, so
+  the server stops when the client would give up. Redirects aren't
+  followed.
+- Health is `/-/ready`. Discovery asks `/api/v1/labels` for each
+  configured metric and keeps only metrics with series and labels that
+  exist; `__name__` and `le` are never offered. A metric stored as
+  `<name>_bucket` series is recorded as a histogram.
+- Errors are typed from the HTTP status and Prometheus's `errorType`.
+  Messages never include the URL, which may carry credentials, and the
+  logs keep the status and error type, not Prometheus's text, which can
+  echo the query.
 - PromQL is built from the plan, never taken from the model.
 - Label matchers are allowlisted and escaped.
 - The step is derived from the range so the point count is capped.
