@@ -13,6 +13,7 @@ from metricist.config import PrometheusSource
 from metricist.connectors import errors
 from metricist.connectors.base import Health
 from metricist.connectors.prometheus import PrometheusConnector
+from metricist.connectors.prometheus.connector import server_timeout
 
 SECRET = "changeme-local-only"
 URL = f"http://metricist:{SECRET}@prom.internal:9090"
@@ -122,8 +123,8 @@ def test_queries_send_a_server_side_timeout() -> None:
         return instant["params"], ranged["params"]
 
     instant, ranged = run(both)
-    assert instant == {"query": "up", "time": at.isoformat(), "timeout": "5s"}
-    assert ranged["step"] == "300s" and ranged["timeout"] == "5s"
+    assert instant == {"query": "up", "time": at.isoformat(), "timeout": "5000ms"}
+    assert ranged["step"] == "300s" and ranged["timeout"] == "5000ms"
     assert ranged["start"] == "2026-11-29T00:00:00+00:00"
 
 
@@ -229,3 +230,10 @@ def test_requests_carry_no_plan_text_in_logs(caplog: pytest.LogCaptureFixture) -
     assert "private" not in json.dumps(
         [r.__dict__ for r in caplog.records], default=str
     )
+
+
+@pytest.mark.parametrize(
+    ("seconds", "duration"), [(30, "30000ms"), (0.05, "50ms"), (0.0001, "1ms")]
+)
+def test_server_timeouts_are_whole_milliseconds(seconds: float, duration: str) -> None:
+    assert server_timeout(seconds) == duration

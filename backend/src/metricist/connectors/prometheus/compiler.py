@@ -36,6 +36,20 @@ STEPS = tuple(
 # Prometheus's guidance: a rate window should span at least four scrapes.
 SCRAPES_PER_WINDOW = 4
 
+# Base units Prometheus naming conventions put at the end of a metric name.
+UNITS = (
+    "seconds",
+    "bytes",
+    "ratio",
+    "percent",
+    "celsius",
+    "meters",
+    "volts",
+    "amperes",
+    "joules",
+    "grams",
+)
+
 _OPS = {"eq": "=", "neq": "!=", "in": "=~", "not_in": "!~"}
 # Everything RE2 treats as special, as Go's regexp.QuoteMeta escapes it.
 _REGEX_SPECIAL = re.compile(r"([\\.+*?()|\[\]{}^$])")
@@ -77,8 +91,22 @@ def compile_plan(
             "start": plan.time_range.start.isoformat(),
             "end": plan.time_range.end.isoformat(),
             "step": step,
+            "limit": plan.limit,
         },
+        unit=unit(plan, histogram=histogram),
     )
+
+
+def unit(plan: PrometheusPlan, *, histogram: bool) -> str | None:
+    """The result's unit, from the metric name's suffix."""
+    name = plan.metric.removesuffix("_total")
+    base = next((u for u in UNITS if name.endswith(f"_{u}")), None)
+    if plan.function == "rate":
+        # A histogram's rate counts observations, whatever they measure.
+        return f"{base}/s" if base and not histogram else "per second"
+    if plan.function == "increase" and histogram:
+        return None
+    return base
 
 
 def choose_step(span: timedelta, scrape_interval: int) -> int:

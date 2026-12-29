@@ -71,6 +71,8 @@ class NativeQuery(DomainModel):
     source: Identifier
     text: str = Field(min_length=1)
     params: dict[str, Param] = {}
+    # The unit of the values the query returns, when the compiler knows it.
+    unit: str | None = None
 
 
 class ExecutionContext(DomainModel):

@@ -205,6 +205,7 @@ def test_range_travels_as_parameters() -> None:
         "start": "2026-11-24T00:00:00+00:00",
         "end": "2026-12-01T00:00:00+00:00",
         "step": 3600,
+        "limit": 500,
     }
 
 
@@ -246,7 +247,31 @@ def test_functions_must_suit_the_metric(
         compile_plan(plan(**changes), histogram=histogram, scrape_interval=60)
 
 
-def connector() -> PrometheusConnector:
+@pytest.mark.parametrize(
+    ("metric", "function", "histogram", "expected"),
+    [
+        ("http_requests_total", "rate", False, "per second"),
+        ("http_requests_total", "increase", False, None),
+        ("http_requests_total", "value", False, None),
+        ("process_cpu_seconds_total", "rate", False, "seconds/s"),
+        ("process_cpu_seconds_total", "increase", False, "seconds"),
+        ("node_memory_bytes", "value", False, "bytes"),
+        ("cache_hit_ratio", "value", False, "ratio"),
+        ("http_request_duration_seconds", "quantile", True, "seconds"),
+        ("http_request_duration_seconds", "rate", True, "per second"),
+        ("http_request_duration_seconds", "increase", True, None),
+    ],
+)
+def test_units_follow_prometheus_naming(
+    metric: str, function: str, histogram: bool, expected: str | None
+) -> None:
+    extra = {"quantile": 0.5} if function == "quantile" else {}
+    p = plan(metric=metric, function=function, **extra)
+    query = compile_plan(p, histogram=histogram, scrape_interval=60)
+    assert query.unit == expected
+
+
+def connector(max_range_days: int = 90) -> PrometheusConnector:
     source = PrometheusSource.model_validate(
         {
             "kind": "prometheus",
@@ -262,7 +287,7 @@ def connector() -> PrometheusConnector:
             ],
         }
     )
-    return PrometheusConnector(source)
+    return PrometheusConnector(source, max_range_days=max_range_days)
 
 
 def test_connector_compiles_against_the_config_allowlist() -> None:
@@ -306,3 +331,12 @@ def test_connector_rejects_plans_before_building_promql(
 ) -> None:
     with pytest.raises(error):
         connector().compile(plan(**changes))
+
+
+@pytest.mark.parametrize(("days", "allowed"), [(30, True), (31, False)])
+def test_the_longest_range_is_configurable(days: int, allowed: bool) -> None:
+    if allowed:
+        connector(max_range_days=30).compile(plan(days))
+    else:
+        with pytest.raises(errors.InvalidPlan, match="longer than 30 days"):
+            connector(max_range_days=30).compile(plan(days))

@@ -178,7 +178,20 @@ tests.
   1w that keeps each series at 300 points or fewer, and never below the
   source's `scrape_interval_seconds`. `rate` windows are the larger of the
   step and four scrape intervals, so every window holds enough samples.
-- Max series per result; anything beyond that is truncated with a caveat.
+- Ranges longer than `policy.max_time_range_days` are rejected at compile
+  time.
+- Responses are read in chunks and abandoned past 32 MB with
+  `ResultTooLarge`.
+- Series are ranked by average value, largest first. At most the smaller
+  of the plan's `limit` and `policy.max_series` are kept, and whole
+  series are kept only while their points fit the caller's row cap.
+  Anything dropped marks the evidence truncated, with a caveat saying how
+  much is shown.
+- NaN and infinite values (steps with no observations) become empty
+  points, with a caveat.
+- Units come from the metric name's suffix (`_seconds`, `_bytes`,
+  `_ratio` and so on). `rate` gives `<unit>/s`, or `per second` for
+  plain counters and histogram observations.
 
 **Elasticsearch**
 - Aggregations only: count, terms top-N and date histogram.
