@@ -79,4 +79,11 @@ llm:
   provider: anthropic               # anthropic, openai or fake
   model: your-model-id              # model ID from your provider
   api_key: ${METRICIST_LLM_API_KEY}
-  timeout_seconds: 30
+  timeout_seconds: 30               # per attempt; transient errors are retried twice
+  # Optional, USD per million tokens, to report what each call cost.
+  # input_price_per_mtok: 4.0
+  # output_price_per_mtok: 20.0
+  # The fake provider answers from a fixture file instead of calling a
+  # model, for tests and offline demos:
+  #   provider: fake
+  #   fixtures: llm-fixtures.json

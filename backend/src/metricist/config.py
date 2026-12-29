@@ -171,6 +171,12 @@ class LlmConfig(_Strict):
     model: str | None = None
     api_key: Secret | None = None
     timeout_seconds: PositiveFloat = 30.0
+    # Fake provider only: the fixture file it answers from, relative to the
+    # config file.
+    fixtures: Path | None = None
+    # Optional, in USD per million tokens, to report what each call cost.
+    input_price_per_mtok: PositiveFloat | None = None
+    output_price_per_mtok: PositiveFloat | None = None
 
     @model_validator(mode="after")
     def _check_provider_settings(self) -> Self:
@@ -182,6 +188,12 @@ class LlmConfig(_Strict):
                 raise ValueError(
                     f"{' and '.join(missing)} required for provider {self.provider}"
                 )
+            if self.fixtures is not None:
+                raise ValueError("fixtures are only used by the fake provider")
+        if (self.input_price_per_mtok is None) != (self.output_price_per_mtok is None):
+            raise ValueError(
+                "set both input_price_per_mtok and output_price_per_mtok, or neither"
+            )
         return self
 
 
@@ -257,6 +269,12 @@ def load_config(path: Path, env: Mapping[str, str] | None = None) -> Config:
             update={"path": (path.parent / catalog_path).resolve()}
         )
         config = config.model_copy(update={"catalog": catalog})
+    if config.llm is not None and config.llm.fixtures is not None:
+        if not config.llm.fixtures.is_absolute():
+            llm = config.llm.model_copy(
+                update={"fixtures": (path.parent / config.llm.fixtures).resolve()}
+            )
+            config = config.model_copy(update={"llm": llm})
     if not config.store.path.is_absolute():
         store = config.store.model_copy(
             update={"path": (path.parent / config.store.path).resolve()}

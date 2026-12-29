@@ -133,6 +133,29 @@ by the source are recorded as `rejected`, source failures as `error`. A
 test keeps API, CLI and MCP code from importing connectors, so nothing can
 skip this path. See [`threat-model.md`](threat-model.md).
 
+## Model providers
+
+`llm/` holds a small `LLMProvider` interface: a system prompt and a prompt
+in, output validated against a Pydantic schema out, with the provider,
+model and token counts (and cost, when prices are configured). Providers
+only send text and return text; validation happens once, in the base
+class, so invalid output is always `LLMInvalidOutput`.
+
+- **Anthropic** (official `anthropic` SDK) asks for JSON with
+  `output_config.format`; **OpenAI** (official `openai` SDK, Responses
+  API) with a `json_schema` text format. Both treat a refusal as
+  `LLMRejected` and a cut-off answer as `LLMInvalidOutput`.
+- **Fake** answers from a JSON fixture file: the first entry whose
+  `match` text is in the prompt returns its `output`, `raw` text or
+  `error`. Unit tests and demo mode use it.
+- Timeouts come from `llm.timeout_seconds`. The SDKs retry connection
+  errors, 408, 409, 429 and 5xx twice with backoff, and nothing else.
+- Errors are typed (`timeout`, `unavailable`, `rate_limited`, `auth`,
+  `rejected`, `invalid_output`) with fixed messages; keys, vendor error
+  bodies and model output never appear in them.
+- Unit tests block network connections, so nothing in the default test
+  run can reach a model.
+
 ## Safety rules by backend
 
 **Postgres**
