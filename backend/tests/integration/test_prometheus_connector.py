@@ -9,10 +9,12 @@ import pytest
 from test_demo_prometheus import PROMETHEUS_URL, anchor
 
 from metricist.config import PrometheusSource
-from metricist.connectors.base import Discovery, Health
+from metricist.connectors.base import Discovery, ExecutionContext, Health
 from metricist.connectors.errors import ConnectorUnavailable, InvalidPlan
 from metricist.connectors.prometheus import PrometheusConnector
+from metricist.domain.evidence import Evidence
 from metricist.domain.plan import PrometheusPlan
+from metricist.domain.principal import Principal
 
 pytestmark = pytest.mark.integration
 
@@ -28,7 +30,7 @@ METRICS: list[dict[str, Any]] = [
 ]
 
 
-def connector(url: str = PROMETHEUS_URL) -> PrometheusConnector:
+def connector(url: str = PROMETHEUS_URL, max_series: int = 500) -> PrometheusConnector:
     source = PrometheusSource.model_validate(
         {
             "kind": "prometheus",
@@ -39,14 +41,16 @@ def connector(url: str = PROMETHEUS_URL) -> PrometheusConnector:
             "scrape_interval_seconds": 300,
         }
     )
-    return PrometheusConnector(source)
+    return PrometheusConnector(source, max_series=max_series)
 
 
 def run[T](
-    use: Callable[[PrometheusConnector], Awaitable[T]], url: str = PROMETHEUS_URL
+    use: Callable[[PrometheusConnector], Awaitable[T]],
+    url: str = PROMETHEUS_URL,
+    max_series: int = 500,
 ) -> T:
     async def go() -> T:
-        c = connector(url)
+        c = connector(url, max_series)
         try:
             return await use(c)
         finally:
@@ -198,3 +202,72 @@ def test_hostile_label_values_parse_and_match_nothing(hostile: str) -> None:
         matchers=[{"label": "service", "op": "eq", "value": hostile}],
     )
     assert run(lambda c: series_for(c, p)) == []
+
+
+def context(max_rows: int = 10_000) -> ExecutionContext:
+    return ExecutionContext(
+        principal=Principal(id="integration-tests", kind="human"),
+        timeout_seconds=10,
+        max_rows=max_rows,
+    )
+
+
+async def evidence_for(
+    c: PrometheusConnector, p: PrometheusPlan, max_rows: int = 10_000
+) -> Evidence:
+    await c.discover()
+    return await c.execute(c.compile(p), context(max_rows))
+
+
+UNITS = {
+    "request-rate-by-service": "per second",
+    "server-errors-by-service": None,
+    "total-requests-so-far": None,
+    "error-increase": None,
+    "observation-rate": "per second",
+    "p95-latency-by-service": "seconds",
+}
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_shapes_come_back_as_evidence_with_units(shape: str) -> None:
+    p = plan(7, **SHAPES[shape])
+    result = run(lambda c: evidence_for(c, p))
+    assert result.unit == UNITS[shape]
+    assert not result.is_empty and not result.truncated
+    assert all(set(s.labels) == set(p.group_by) for s in result.series)
+    assert all(len(s.points) <= 301 for s in result.series)
+
+
+def test_an_oversized_question_comes_back_bounded_with_a_caveat() -> None:
+    p = plan(
+        30,
+        metric="http_requests_total",
+        function="rate",
+        group_by=["service", "status"],
+    )
+    full = run(lambda c: evidence_for(c, p))
+    capped = run(lambda c: evidence_for(c, p), max_series=2)
+    assert len(full.series) > 2 and not full.truncated
+    assert len(capped.series) == 2 and capped.truncated
+    assert capped.caveats == [f"showing 2 of {len(full.series)} series, largest first"]
+    # The kept series are the two largest of the full answer.
+    assert capped.series == full.series[:2]
+
+
+def test_the_row_cap_bounds_points() -> None:
+    p = plan(7, **SHAPES["request-rate-by-service"])
+    result = run(lambda c: evidence_for(c, p, max_rows=200))
+    assert sum(len(s.points) for s in result.series) <= 200 and result.truncated
+
+
+def test_matchers_that_match_nothing_give_empty_evidence() -> None:
+    p = plan(
+        1,
+        metric="http_request_duration_seconds",
+        function="quantile",
+        quantile=0.95,
+        matchers=[{"label": "method", "op": "eq", "value": "DELETE"}],
+    )
+    result = run(lambda c: evidence_for(c, p))
+    assert result.is_empty and not result.truncated and result.caveats == []
