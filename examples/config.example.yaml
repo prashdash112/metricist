@@ -67,6 +67,11 @@ store:
   # environment. When set, path is ignored.
   # url: ${METRICIST_STORE_URL}
 
+# How questions in plain English are turned into query plans.
+planner:
+  # IANA time zone that "yesterday" or "4pm" in a question refer to.
+  timezone: UTC
+
 # Limits applied to every query. These are the defaults.
 policy:
   max_time_range_days: 90           # longest window one query may cover

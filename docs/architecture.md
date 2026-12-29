@@ -181,6 +181,36 @@ class, so invalid output is always `LLMInvalidOutput`.
 - Unit tests block network connections, so nothing in the default test
   run can reach a model.
 
+## Planner
+
+`llm/planner.py` turns a question into a `QueryPlan`. The model never
+writes a query: it picks one of the metrics the catalog offered for this
+question and says how to slice it, as JSON with a `status`:
+
+- `plan`: the metric, `start` and `end` with a time zone offset,
+  `group_by`, `filters` (dimension, op, value) and an optional `bucket`;
+- `needs_clarification` with a `question` for the user;
+- `needs_definition` with the `terms` no metric covers;
+- `unsupported` with a `reason`, for example comparing two periods.
+
+Code builds the plan from the metric's template and checks the rest: the
+metric must be one that was offered, group-bys and filters must be among
+its allowed dimensions, times need an offset and are converted to UTC,
+Prometheus metrics take no bucket and only equality filters, and the
+result must pass the plan model's own validation. Policy then checks the
+plan again before it runs.
+
+- The system prompt (`llm/prompts/planner_v1.md`, versioned with each
+  result) gives the current time in `planner.timezone`, from an injected
+  clock, and the rules for "yesterday", "last week" or "4 to 5pm".
+- The question is fenced in the prompt as data. If no catalog metric
+  matches it, the planner answers `needs_definition` without calling the
+  model at all.
+- An answer that fails the schema or these checks gets one repair
+  request listing the problems. If the second answer fails too, the
+  result is `PlanningFailed`: invalid output never becomes a plan.
+- Token use is summed across both attempts.
+
 ## Safety rules by backend
 
 **Postgres**

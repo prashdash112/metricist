@@ -5,9 +5,11 @@ import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
 from pydantic import (
+    AfterValidator,
     BaseModel,
     BeforeValidator,
     ConfigDict,
@@ -166,6 +168,19 @@ class PolicyConfig(_Strict):
     query_timeout_seconds: PositiveFloat = 30.0
 
 
+def _check_timezone(name: str) -> str:
+    try:
+        ZoneInfo(name)
+    except ZoneInfoNotFoundError, ValueError:
+        raise ValueError(f"unknown time zone {name!r}") from None
+    return name
+
+
+class PlannerConfig(_Strict):
+    # IANA time zone that "yesterday" or "4pm" in a question refer to.
+    timezone: Annotated[str, AfterValidator(_check_timezone)] = "UTC"
+
+
 class LlmConfig(_Strict):
     provider: Literal["anthropic", "openai", "fake"]
     model: str | None = None
@@ -205,6 +220,7 @@ class Config(_Strict):
     catalog: CatalogConfig = CatalogConfig()
     store: StoreConfig = StoreConfig()
     policy: PolicyConfig = PolicyConfig()
+    planner: PlannerConfig = PlannerConfig()
     llm: LlmConfig | None = None
 
     @model_validator(mode="after")
