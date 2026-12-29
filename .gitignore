@@ -22,3 +22,7 @@ node_modules/
 .DS_Store
 .idea/
 .vscode/
+
+# Local app database (SQLite and its WAL files)
+metricist.db
+metricist.db-*

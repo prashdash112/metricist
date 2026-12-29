@@ -59,6 +59,14 @@ catalog:
   # Metric definitions file, relative to this config file.
   path: catalog.yaml
 
+# The app database for API keys and the audit log. Create or update its
+# tables with `metricist db upgrade`.
+store:
+  path: metricist.db                # SQLite file, relative to this config file
+  # Or Postgres; the URL can hold a password, so it must come from the
+  # environment. When set, path is ignored.
+  # url: ${METRICIST_STORE_URL}
+
 # Limits applied to every query. These are the defaults.
 policy:
   max_time_range_days: 90           # longest window one query may cover

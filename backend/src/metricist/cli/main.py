@@ -1,17 +1,81 @@
 """Command-line interface."""
 
+import asyncio
+from collections.abc import Awaitable, Callable
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import typer
 import uvicorn
+from pydantic import ValidationError
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 import metricist
-from metricist.config import ConfigError, load_config
+from metricist.config import Config, ConfigError, load_config
+from metricist.store.db import (
+    StoreError,
+    check_current,
+    create_engine,
+    store_url,
+    upgrade,
+)
+from metricist.store.keys import CreatedKey, KeyStore
 from metricist.telemetry.logging import configure_logging
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
+db_app = typer.Typer(no_args_is_help=True, help="Manage the app database.")
+keys_app = typer.Typer(no_args_is_help=True, help="Create, list and revoke API keys.")
+app.add_typer(db_app, name="db")
+app.add_typer(keys_app, name="keys")
+
+ConfigPath = Annotated[
+    Path,
+    typer.Option(
+        "--config",
+        "-c",
+        envvar="METRICIST_CONFIG",
+        help="Path to the YAML config file.",
+    ),
+]
+
+
+class KeyKind(StrEnum):
+    HUMAN = "human"
+    AGENT = "agent"
+
+
+def _fail(message: str) -> typer.Exit:
+    typer.echo(message, err=True)
+    return typer.Exit(code=1)
+
+
+def _config(path: Path) -> Config:
+    try:
+        return load_config(path)
+    except ConfigError as exc:
+        raise _fail(str(exc)) from None
+
+
+def _with_store[T](
+    config: Config, use: Callable[[AsyncEngine], Awaitable[T]], *, migrated: bool = True
+) -> T:
+    async def go() -> T:
+        try:
+            url = store_url(config.store)
+        except StoreError as exc:
+            raise _fail(str(exc)) from None
+        engine = create_engine(url)
+        try:
+            if migrated:
+                await check_current(engine)
+            return await use(engine)
+        except StoreError as exc:
+            raise _fail(str(exc)) from None
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(go())
 
 
 class LogLevel(StrEnum):
@@ -64,3 +128,72 @@ def serve(
         log_config=None,
         log_level=log_level.value,
     )
+
+
+@db_app.command("upgrade")
+def db_upgrade(config: ConfigPath) -> None:
+    """Create or update the app database tables."""
+    _with_store(_config(config), upgrade, migrated=False)
+    typer.echo("app database is up to date")
+
+
+@keys_app.command("create")
+def keys_create(
+    config: ConfigPath,
+    name: Annotated[str, typer.Option(help="What the key is for.")],
+    principal: Annotated[str, typer.Option(help="Who the key belongs to.")],
+    kind: Annotated[KeyKind, typer.Option(help="human, or agent.")] = KeyKind.HUMAN,
+    on_behalf_of: Annotated[
+        str | None,
+        typer.Option(help="The human an agent key acts for. Required for agents."),
+    ] = None,
+) -> None:
+    """Create a key. It's printed once and can't be shown again."""
+    key_kind: Literal["human", "agent"] = "agent" if kind is KeyKind.AGENT else "human"
+
+    async def create(engine: AsyncEngine) -> CreatedKey:
+        return await KeyStore(engine).create(
+            name=name, kind=key_kind, principal_id=principal, on_behalf_of=on_behalf_of
+        )
+
+    try:
+        created = _with_store(_config(config), create)
+    except ValidationError as exc:
+        reasons = "; ".join(
+            e["msg"].removeprefix("Value error, ")
+            for e in exc.errors(include_input=False, include_url=False)
+        )
+        raise _fail(f"can't create key: {reasons}") from None
+    typer.echo(f"created key {created.key.id}. Store it now; it won't be shown again:")
+    typer.echo(created.secret)
+
+
+@keys_app.command("list")
+def keys_list(config: ConfigPath) -> None:
+    """List keys. Secrets are never stored, so they can't be listed."""
+    keys = _with_store(_config(config), lambda engine: KeyStore(engine).list())
+    if not keys:
+        typer.echo("no keys")
+        return
+    for key in keys:
+        p = key.principal
+        acting = f" for {p.on_behalf_of}" if p.on_behalf_of else ""
+        status = "revoked" if key.revoked_at else "active"
+        typer.echo(
+            f"{key.id}  {key.prefix}…  {p.kind} {p.id}{acting}  {status}"
+            f"  {key.created_at:%Y-%m-%d}  {key.name}"
+        )
+
+
+@keys_app.command("revoke")
+def keys_revoke(
+    config: ConfigPath,
+    key_id: Annotated[str, typer.Argument(help="The key's id, from `keys list`.")],
+) -> None:
+    """Revoke a key. Requests using it are rejected from then on."""
+    revoked = _with_store(
+        _config(config), lambda engine: KeyStore(engine).revoke(key_id)
+    )
+    if not revoked:
+        raise _fail(f"no active key with id {key_id}")
+    typer.echo(f"revoked key {key_id}")

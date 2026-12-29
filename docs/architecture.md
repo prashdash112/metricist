@@ -216,6 +216,26 @@ references, resolved at load time and held as values that print as
 `**********`. Error messages name the setting's location, never its
 value.
 
+**App database.** Holds API keys and the audit log. SQLite by default
+(`store.path`, next to the config file), or Postgres via `store.url`.
+`metricist db upgrade` creates or updates the tables with the migrations
+shipped in `store/migrations`; other commands refuse to run against a
+database that isn't up to date, rather than migrating it implicitly.
+
+**API keys.** `metricist keys create|list|revoke`. A key looks like
+`mtr_<id>_<secret>` and is printed once, at creation. Only its SHA-256 is
+stored, plus a short prefix so keys can be told apart; a key is a long
+random string, so a slow password hash isn't needed. Each key belongs to
+a `human` or an `agent` principal. Agent keys must name the human they act
+for (`on_behalf_of`); the principal model enforces this before writing,
+and a check constraint enforces it in the database. Revoked keys stop
+authenticating at once and stay listed.
+
+**Audit log.** One `audit_records` row per execution attempt: when, the
+principal (and `on_behalf_of` for agents), the entry point, the plan as
+JSON, the definition versions, the status, the reason for a rejection or
+error, and the duration. Rows are only ever inserted.
+
 **Health endpoints.** Both are unauthenticated and return no internal
 details.
 

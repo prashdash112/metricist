@@ -146,6 +146,16 @@ class CatalogConfig(_Strict):
     path: Path | None = None
 
 
+class StoreConfig(_Strict):
+    """The app database for API keys and the audit log."""
+
+    # SQLite file used when no url is set. Relative to the config file.
+    path: Path = Path("metricist.db")
+    # A sqlite:// or postgresql:// URL, as an environment reference since
+    # it can hold a password.
+    url: Secret | None = None
+
+
 class PolicyConfig(_Strict):
     max_time_range_days: PositiveInt = 90
     max_rows: PositiveInt = 10_000
@@ -178,6 +188,7 @@ class Config(_Strict):
     version: Literal[1]
     sources: list[Source] = Field(min_length=1)
     catalog: CatalogConfig = CatalogConfig()
+    store: StoreConfig = StoreConfig()
     policy: PolicyConfig = PolicyConfig()
     llm: LlmConfig | None = None
 
@@ -243,4 +254,9 @@ def load_config(path: Path, env: Mapping[str, str] | None = None) -> Config:
             update={"path": (path.parent / catalog_path).resolve()}
         )
         config = config.model_copy(update={"catalog": catalog})
+    if not config.store.path.is_absolute():
+        store = config.store.model_copy(
+            update={"path": (path.parent / config.store.path).resolve()}
+        )
+        config = config.model_copy(update={"store": store})
     return config
