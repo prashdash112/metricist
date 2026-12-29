@@ -1,4 +1,4 @@
-"""HTTP client, health and discovery for one Prometheus source.
+"""HTTP client, health, discovery and compiling for one Prometheus source.
 
 Every request has a connect and a read timeout, and instant and range
 queries also send Prometheus's own `timeout` so the server stops working
@@ -24,6 +24,7 @@ from metricist.connectors.base import (
     ExecutionContext,
     Health,
     NativeQuery,
+    check_plan,
 )
 from metricist.connectors.errors import (
     AccessDenied,
@@ -33,8 +34,9 @@ from metricist.connectors.errors import (
     InvalidPlan,
     ResultTooLarge,
 )
+from metricist.connectors.prometheus.compiler import compile_plan
 from metricist.domain.evidence import Evidence
-from metricist.domain.plan import PrometheusFunction, QueryPlan
+from metricist.domain.plan import PrometheusFunction, PrometheusPlan, QueryPlan
 
 logger = logging.getLogger(__name__)
 
@@ -126,7 +128,8 @@ class PrometheusConnector(Connector):
         self._discovery = build_discovery(
             source, {m.name: {label.name for label in m.labels} for m in source.metrics}
         )
-        # Filled by discover(); the PromQL builder needs to know them.
+        # Filled by discover(); until then no metric counts as a histogram,
+        # so quantile plans are refused.
         self._histograms: frozenset[str] = frozenset()
         self._client = httpx2.AsyncClient(
             base_url=str(source.url),
@@ -176,8 +179,14 @@ class PrometheusConnector(Connector):
         return self._discovery
 
     def compile(self, plan: QueryPlan) -> NativeQuery:
-        """Not built yet: PromQL can't be generated."""
-        raise NotImplementedError("PromQL can't be built yet")
+        check_plan(plan, source=self.name, kind="prometheus", discovery=self._discovery)
+        if not isinstance(plan, PrometheusPlan):  # check_plan already ensures this
+            raise InvalidPlan(self.name, "not a Prometheus plan")
+        return compile_plan(
+            plan,
+            histogram=plan.metric in self._histograms,
+            scrape_interval=self._source.scrape_interval_seconds,
+        )
 
     async def execute(self, query: NativeQuery, ctx: ExecutionContext) -> Evidence:
         """Not built yet: Prometheus queries can't be run."""

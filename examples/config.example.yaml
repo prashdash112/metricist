@@ -44,6 +44,9 @@ sources:
   - name: metrics
     kind: prometheus
     url: http://localhost:9090
+    # How often Prometheus scrapes these metrics, in seconds. rate()
+    # windows span at least four scrapes. The demo data uses 300.
+    scrape_interval_seconds: 60
     metrics:
       - name: http_requests_total
         labels: [service, method, status]

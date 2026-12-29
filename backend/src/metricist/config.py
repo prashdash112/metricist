@@ -129,6 +129,9 @@ class PrometheusSource(_Strict):
     name: Identifier
     url: HttpUrl
     metrics: list[PrometheusMetric] = Field(min_length=1)
+    # How often Prometheus scrapes these metrics. rate() windows are at
+    # least four of these, so each window holds enough samples.
+    scrape_interval_seconds: PositiveInt = 60
 
     @model_validator(mode="after")
     def _check_metrics(self) -> Self:

@@ -165,9 +165,19 @@ tests.
   Messages never include the URL, which may carry credentials, and the
   logs keep the status and error type, not Prometheus's text, which can
   echo the query.
-- PromQL is built from the plan, never taken from the model.
-- Label matchers are allowlisted and escaped.
-- The step is derived from the range so the point count is capped.
+- PromQL is built from the plan, never taken from the model. `value`
+  sums the series, `rate` and `increase` sum the function over a window,
+  and `quantile` is `histogram_quantile` over the summed `_bucket` rates.
+  `rate` on a histogram uses its `_count` series; `value` on a histogram
+  and `quantile` on anything else are `InvalidPlan`. Group-by labels
+  become `sum by (...)`.
+- Label matchers are allowlisted. Every value is written as an escaped
+  PromQL string, and `in` and `not_in` values are regex-escaped first, so
+  `.*` matches only the text `.*`.
+- The step is the smallest of 1m, 5m, 15m, 30m, 1h, 3h, 6h, 12h, 1d and
+  1w that keeps each series at 300 points or fewer, and never below the
+  source's `scrape_interval_seconds`. `rate` windows are the larger of the
+  step and four scrape intervals, so every window holds enough samples.
 - Max series per result; anything beyond that is truncated with a caveat.
 
 **Elasticsearch**
