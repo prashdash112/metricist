@@ -4,6 +4,7 @@ A plan names an aggregation from a closed list and fields by allowlisted
 name. Connectors compile it to SQL or PromQL; nothing here is executed.
 """
 
+from datetime import UTC, datetime
 from typing import Annotated, Literal, Self
 
 from pydantic import (
@@ -122,3 +123,93 @@ class PrometheusPlan(DomainModel):
 
 
 QueryPlan = Annotated[PostgresPlan | PrometheusPlan, Field(discriminator="kind")]
+
+
+# A placeholder range: templates are checked by building a plan with it.
+_CHECK_RANGE = TimeRange(
+    start=datetime(2000, 1, 1, tzinfo=UTC), end=datetime(2000, 1, 2, tzinfo=UTC)
+)
+
+
+class PostgresTemplate(DomainModel):
+    """The fixed part of a metric's Postgres plan: what is counted, and how.
+
+    The time range, group-bys, extra filters and limit come from the
+    question.
+    """
+
+    kind: Literal["postgres"]
+    source: Identifier
+    table: TableName
+    aggregation: PostgresAggregation
+    column: Identifier | None = None
+    percentile: Fraction | None = None
+    filters: list[Filter] = Field(default=[], max_length=MAX_FILTERS)
+
+    @model_validator(mode="after")
+    def _check_shape(self) -> Self:
+        self.plan(time_range=_CHECK_RANGE)
+        return self
+
+    def plan(
+        self,
+        *,
+        time_range: TimeRange,
+        group_by: list[str] | None = None,
+        filters: list[Filter] | None = None,
+        bucket: Bucket | None = None,
+        limit: int | None = None,
+    ) -> PostgresPlan:
+        """The full plan, with the question's parts added to the template's."""
+        fields = self.model_dump(exclude={"filters"})
+        return PostgresPlan.model_validate(
+            fields
+            | {
+                "time_range": time_range,
+                "group_by": group_by or [],
+                "filters": [*self.filters, *(filters or [])],
+                "bucket": bucket,
+            }
+            | ({} if limit is None else {"limit": limit})
+        )
+
+
+class PrometheusTemplate(DomainModel):
+    """The fixed part of a metric's Prometheus plan."""
+
+    kind: Literal["prometheus"]
+    source: Identifier
+    metric: MetricName
+    function: PrometheusFunction
+    quantile: Fraction | None = None
+    matchers: list[LabelMatcher] = Field(default=[], max_length=MAX_FILTERS)
+
+    @model_validator(mode="after")
+    def _check_shape(self) -> Self:
+        self.plan(time_range=_CHECK_RANGE)
+        return self
+
+    def plan(
+        self,
+        *,
+        time_range: TimeRange,
+        group_by: list[str] | None = None,
+        matchers: list[LabelMatcher] | None = None,
+        limit: int | None = None,
+    ) -> PrometheusPlan:
+        """The full plan, with the question's parts added to the template's."""
+        fields = self.model_dump(exclude={"matchers"})
+        return PrometheusPlan.model_validate(
+            fields
+            | {
+                "time_range": time_range,
+                "group_by": group_by or [],
+                "matchers": [*self.matchers, *(matchers or [])],
+            }
+            | ({} if limit is None else {"limit": limit})
+        )
+
+
+PlanTemplate = Annotated[
+    PostgresTemplate | PrometheusTemplate, Field(discriminator="kind")
+]

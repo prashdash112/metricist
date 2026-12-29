@@ -6,8 +6,11 @@ from pydantic import TypeAdapter, ValidationError
 
 from metricist.domain.plan import (
     MAX_LIMIT,
+    Filter,
     PostgresPlan,
+    PostgresTemplate,
     PrometheusPlan,
+    PrometheusTemplate,
     QueryPlan,
 )
 from metricist.domain.time_range import TimeRange
@@ -191,3 +194,46 @@ def test_filter_values_are_not_coerced() -> None:
     )
     assert isinstance(plan, PostgresPlan)
     assert plan.filters[0].value == "3"
+
+
+def test_templates_build_full_plans_with_the_questions_parts() -> None:
+    window = TimeRange(
+        start=datetime(2026, 11, 1, tzinfo=UTC), end=datetime(2026, 12, 1, tzinfo=UTC)
+    )
+    template = PostgresTemplate.model_validate(
+        {
+            "kind": "postgres",
+            "source": "app_db",
+            "table": "logins",
+            "aggregation": "count",
+            "filters": [{"field": "success", "op": "eq", "value": False}],
+        }
+    )
+    plan = template.plan(
+        time_range=window,
+        group_by=["region"],
+        filters=[Filter(field="method", op="eq", value="sso")],
+        bucket="day",
+        limit=10,
+    )
+    assert [f.field for f in plan.filters] == ["success", "method"]
+    assert plan.group_by == ["region"] and plan.bucket == "day" and plan.limit == 10
+    assert template.plan(time_range=window).limit == 1000
+
+    prom = PrometheusTemplate.model_validate(
+        {
+            "kind": "prometheus",
+            "source": "metrics",
+            "metric": "http_request_duration_seconds",
+            "function": "quantile",
+            "quantile": 0.95,
+        }
+    )
+    assert prom.plan(time_range=window, group_by=["service"]).quantile == 0.95
+
+
+def test_templates_are_checked_like_plans() -> None:
+    with pytest.raises(ValidationError, match="sum needs a column"):
+        PostgresTemplate.model_validate(
+            {"kind": "postgres", "source": "a", "table": "t", "aggregation": "sum"}
+        )

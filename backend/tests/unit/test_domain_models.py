@@ -57,8 +57,17 @@ def test_metric_definition_rules() -> None:
         "unit": "count",
         "source": "app_db",
         "dimensions": ["region", "method"],
+        "plan": {
+            "kind": "postgres",
+            "source": "app_db",
+            "table": "logins",
+            "aggregation": "count",
+            "filters": [{"field": "success", "op": "eq", "value": False}],
+        },
     }
     assert MetricDefinition.model_validate(data).version == 1
+    with pytest.raises(ValidationError, match="plan.source must match"):
+        MetricDefinition.model_validate({**data, "source": "other"})
     with pytest.raises(ValidationError, match="greater than 0"):
         MetricDefinition.model_validate({**data, "version": 0})
     with pytest.raises(ValidationError, match="duplicate dimensions"):
