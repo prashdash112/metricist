@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 import metricist
 from metricist.app.query import QueryFailed, QueryRejected
 from metricist.app.runtime import Runtime
+from metricist.catalog.loader import CatalogError, load_catalog
 from metricist.config import CONFIG_ENV, Config, ConfigError, load_config
 from metricist.domain.evidence import Evidence
 from metricist.domain.plan import QueryPlan
@@ -117,9 +118,18 @@ def check_config(
     except ConfigError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from None
+    catalog = None
+    if config.catalog.path is not None:
+        try:
+            catalog = load_catalog(config.catalog.path, config)
+        except CatalogError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(code=1) from None
     typer.echo(f"{path}: ok")
     for source in config.sources:
         typer.echo(f"  source {source.name} ({source.kind})")
+    if catalog is not None:
+        typer.echo(f"  catalog: {len(catalog.definitions)} metrics")
     typer.echo(f"  llm: {config.llm.provider if config.llm else 'not configured'}")
 
 

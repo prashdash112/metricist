@@ -133,6 +133,31 @@ by the source are recorded as `rejected`, source failures as `error`. A
 test keeps API, CLI and MCP code from importing connectors, so nothing can
 skip this path. See [`threat-model.md`](threat-model.md).
 
+## Metric catalog
+
+Metric definitions live in a YAML file (`catalog.path` in config; see
+[`examples/catalog.example.yaml`](../examples/catalog.example.yaml)). Each
+has a name, version, description, unit, synonyms, the dimensions it can be
+split or filtered by, and a plan template: the fixed part of its query
+(table or metric, aggregation or function, fixed filters). A question adds
+the time range, a group-by and filters.
+
+- **Loading** (`catalog/loader.py`) checks every definition against
+  config through policy: the template, and the template grouped by each
+  dimension, must be allowed. A dimension can't be sensitive, and no
+  name, description or synonym may name a sensitive field. Every problem
+  is reported at once, and `metricist check-config` runs the same check.
+- **Selection** (`catalog/context.py`) is deterministic. Words from the
+  question (lower-cased, plurals folded, common words dropped) are matched
+  against each definition: a hit on the name or a synonym scores 3, one in
+  the description or dimensions 1. The top 8 by score, ties by name, are
+  chosen; a question that matches nothing chooses nothing.
+- **Rendering** gives the model each chosen definition's name, version,
+  description, unit and dimensions, and nothing else: no source, table,
+  column or metric names. At render time a dimension that config doesn't
+  allow, or marks sensitive, is dropped, and a definition whose text names
+  a sensitive field is left out, even if it somehow got past the loader.
+
 ## Model providers
 
 `llm/` holds a small `LLMProvider` interface: a system prompt and a prompt

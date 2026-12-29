@@ -59,7 +59,7 @@ def test_example_config_loads() -> None:
     config = load_config(EXAMPLE, env=ENV)
     assert [source.name for source in config.sources] == ["app_db", "metrics"]
     assert config.llm is not None and config.llm.provider == "anthropic"
-    assert config.catalog.path == EXAMPLE.parent / "catalog.yaml"
+    assert config.catalog.path == EXAMPLE.parent / "catalog.example.yaml"
 
 
 def test_minimal_config_uses_policy_defaults(tmp_path: Path) -> None:

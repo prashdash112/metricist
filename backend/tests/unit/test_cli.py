@@ -293,3 +293,28 @@ def test_serve_refuses_a_broken_config_before_starting(
     broken.write_text("version: 2\n")
     result = runner.invoke(main.app, ["serve", "-c", str(broken)])
     assert result.exit_code == 1 and calls == []
+
+
+def test_check_config_reports_catalog_problems(tmp_path: Path) -> None:
+    catalog = tmp_path / "catalog.yaml"
+    catalog.write_text(
+        "version: 1\nmetrics:\n  - name: up\n    version: 1\n    description: d\n"
+        "    unit: count\n    plan: {kind: prometheus, source: metrics,"
+        " metric: up, function: value}\n"
+        "  - name: nope\n    version: 1\n    description: d\n    unit: count\n"
+        "    plan: {kind: prometheus, source: metrics, metric: down, function: value}\n"
+    )
+    path = tmp_path / "config.yaml"
+    path.write_text(
+        "version: 1\n"
+        "sources:\n"
+        "  - {name: metrics, kind: prometheus, url: 'http://localhost:9090',"
+        " metrics: [{name: up}]}\n"
+        "catalog: {path: catalog.yaml}\n"
+    )
+    result = runner.invoke(main.app, ["check-config", str(path)])
+    assert result.exit_code == 1
+    assert "metrics[1] (nope): 'down' is not allowlisted" in result.output
+    catalog.write_text(catalog.read_text().split("  - name: nope")[0])
+    ok = runner.invoke(main.app, ["check-config", str(path)])
+    assert ok.exit_code == 0 and "catalog: 1 metrics" in ok.output

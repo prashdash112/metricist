@@ -1,0 +1,97 @@
+# Metric definitions for the example config (config.example.yaml).
+#
+# Each metric names what it means once, so "failed logins" is the same
+# query for every person and agent. `plan` is the fixed part of the query;
+# a question adds the time range, a group-by from `dimensions` and filters
+# on them. Every plan and dimension must be allowed by the config, and no
+# text may name a sensitive field: `metricist check-config` checks both.
+version: 1
+metrics:
+  - name: logins
+    version: 1
+    description: Login attempts, successful or not.
+    unit: count
+    synonyms: [sign-ins, login attempts]
+    dimensions: [region, method, success]
+    plan:
+      kind: postgres
+      source: app_db
+      table: logins
+      aggregation: count
+
+  - name: failed_logins
+    version: 1
+    description: Login attempts that failed.
+    unit: count
+    synonyms: [failed sign-ins, login failures]
+    dimensions: [region, method]
+    plan:
+      kind: postgres
+      source: app_db
+      table: logins
+      aggregation: count
+      filters:
+        - {field: success, op: eq, value: false}
+
+  - name: new_users
+    version: 1
+    description: Accounts created.
+    unit: count
+    synonyms: [new accounts, registrations, signups]
+    dimensions: [plan, region]
+    plan:
+      kind: postgres
+      source: app_db
+      table: users
+      aggregation: count
+
+  - name: request_rate
+    version: 1
+    description: HTTP requests handled per second.
+    unit: requests/s
+    synonyms: [traffic, throughput, rps]
+    dimensions: [service, method, status]
+    plan:
+      kind: prometheus
+      source: metrics
+      metric: http_requests_total
+      function: rate
+
+  - name: server_errors
+    version: 1
+    description: HTTP requests that ended in a 5xx server error.
+    unit: count
+    synonyms: [5xx, error responses]
+    dimensions: [service, method]
+    plan:
+      kind: prometheus
+      source: metrics
+      metric: http_requests_total
+      function: increase
+      matchers:
+        - {label: status, op: in, value: ["500", "502", "503", "504"]}
+
+  - name: p95_latency
+    version: 1
+    description: 95th percentile HTTP request latency.
+    unit: seconds
+    synonyms: [latency, response time, p95]
+    dimensions: [service, method]
+    plan:
+      kind: prometheus
+      source: metrics
+      metric: http_request_duration_seconds
+      function: quantile
+      quantile: 0.95
+
+  - name: application_errors
+    version: 1
+    description: Errors raised by services, by kind.
+    unit: count
+    synonyms: [exceptions]
+    dimensions: [service, kind]
+    plan:
+      kind: prometheus
+      source: metrics
+      metric: errors_total
+      function: increase

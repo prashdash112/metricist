@@ -57,7 +57,7 @@ sources:
 
 catalog:
   # Metric definitions file, relative to this config file.
-  path: catalog.yaml
+  path: catalog.example.yaml
 
 # The app database for API keys and the audit log. Create or update its
 # tables with `metricist db upgrade`.
