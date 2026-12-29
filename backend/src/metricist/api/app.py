@@ -2,13 +2,19 @@
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+import os
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
+from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 import metricist
+from metricist.api import query
 from metricist.api.middleware import RequestIdMiddleware
+from metricist.app.runtime import Runtime
+from metricist.config import CONFIG_ENV, Config, load_config
 
 ReadinessCheck = Callable[[], Awaitable[bool]]
 
@@ -27,11 +33,40 @@ async def _passes(name: str, check: ReadinessCheck) -> bool:
         return False
 
 
-def create_app(readiness_checks: Mapping[str, ReadinessCheck] | None = None) -> FastAPI:
-    """Build the API. Readiness checks are keyed by dependency name."""
+def create_app(
+    readiness_checks: Mapping[str, ReadinessCheck] | None = None,
+    *,
+    config: Config | None = None,
+    runtime: Runtime | None = None,
+) -> FastAPI:
+    """Build the API. Readiness checks are keyed by dependency name.
+
+    With `config`, the app opens its runtime (sources, app database) on
+    startup and closes it on shutdown; tests pass a `runtime` directly.
+    Without either, only the health endpoints exist.
+    """
     checks = dict(readiness_checks or {})
-    app = FastAPI(title="Metricist", version=metricist.__version__)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+        if config is None:
+            yield
+            return
+        opened = await Runtime.open(config)
+        app.state.runtime = opened
+        checks.update(opened.readiness_checks())
+        try:
+            yield
+        finally:
+            await opened.close()
+
+    app = FastAPI(title="Metricist", version=metricist.__version__, lifespan=lifespan)
     app.add_middleware(RequestIdMiddleware)
+    if runtime is not None:
+        app.state.runtime = runtime
+        checks.update(runtime.readiness_checks())
+    if config is not None or runtime is not None:
+        query.install(app)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
@@ -51,3 +86,8 @@ def create_app(readiness_checks: Mapping[str, ReadinessCheck] | None = None) -> 
         return JSONResponse({"status": "ready"})
 
     return app
+
+
+def create_configured_app() -> FastAPI:
+    """The app for `metricist serve --config`, which sets METRICIST_CONFIG."""
+    return create_app(config=load_config(Path(os.environ[CONFIG_ENV])))

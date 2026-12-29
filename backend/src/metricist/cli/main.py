@@ -1,6 +1,8 @@
 """Command-line interface."""
 
 import asyncio
+import json
+import os
 from collections.abc import Awaitable, Callable
 from enum import StrEnum
 from pathlib import Path
@@ -8,11 +10,15 @@ from typing import Annotated, Literal
 
 import typer
 import uvicorn
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 import metricist
-from metricist.config import Config, ConfigError, load_config
+from metricist.app.query import QueryFailed, QueryRejected
+from metricist.app.runtime import Runtime
+from metricist.config import CONFIG_ENV, Config, ConfigError, load_config
+from metricist.domain.evidence import Evidence
+from metricist.domain.plan import QueryPlan
 from metricist.store.db import (
     StoreError,
     check_current,
@@ -29,12 +35,14 @@ keys_app = typer.Typer(no_args_is_help=True, help="Create, list and revoke API k
 app.add_typer(db_app, name="db")
 app.add_typer(keys_app, name="keys")
 
+API_KEY_ENV = "METRICIST_API_KEY"
+
 ConfigPath = Annotated[
     Path,
     typer.Option(
         "--config",
         "-c",
-        envvar="METRICIST_CONFIG",
+        envvar=CONFIG_ENV,
         help="Path to the YAML config file.",
     ),
 ]
@@ -55,6 +63,14 @@ def _config(path: Path) -> Config:
         return load_config(path)
     except ConfigError as exc:
         raise _fail(str(exc)) from None
+
+
+def _problems(error: ValidationError) -> str:
+    return "; ".join(
+        f"{'.'.join(str(p) for p in e['loc']) or 'plan'}: "
+        f"{e['msg'].removeprefix('Value error, ')}"
+        for e in error.errors(include_input=False, include_url=False)
+    )
 
 
 def _with_store[T](
@@ -109,6 +125,15 @@ def check_config(
 
 @app.command()
 def serve(
+    config: Annotated[
+        Path | None,
+        typer.Option(
+            "--config",
+            "-c",
+            envvar=CONFIG_ENV,
+            help="Config file. Without one, only the health endpoints run.",
+        ),
+    ] = None,
     host: Annotated[
         str,
         typer.Option(help="Interface to bind. Only use 0.0.0.0 behind a proxy."),
@@ -120,8 +145,13 @@ def serve(
 ) -> None:
     """Run the HTTP API."""
     configure_logging(log_level.upper())
+    factory = "metricist.api.app:create_app"
+    if config is not None:
+        _config(config)  # Fail here, with a readable message, not in a worker.
+        os.environ[CONFIG_ENV] = str(config.resolve())
+        factory = "metricist.api.app:create_configured_app"
     uvicorn.run(
-        "metricist.api.app:create_app",
+        factory,
         factory=True,
         host=host,
         port=port,
@@ -197,3 +227,52 @@ def keys_revoke(
     if not revoked:
         raise _fail(f"no active key with id {key_id}")
     typer.echo(f"revoked key {key_id}")
+
+
+@app.command("query")
+def query_command(
+    config: ConfigPath,
+    plan: Annotated[
+        Path, typer.Option("--plan", help="JSON file holding one query plan.")
+    ],
+) -> None:
+    """Run a typed query plan through policy and print the evidence as JSON.
+
+    Authenticates with the API key in METRICIST_API_KEY, like the HTTP API.
+    """
+    token = os.environ.get(API_KEY_ENV, "")
+    if not token:
+        raise _fail(f"set {API_KEY_ENV} to an API key from `metricist keys create`")
+    settings = _config(config)
+    try:
+        raw = json.loads(plan.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise _fail(f"{plan}: file not found") from None
+    except OSError, ValueError:
+        raise _fail(f"{plan}: not readable JSON") from None
+
+    async def run() -> Evidence:
+        try:
+            runtime = await Runtime.open(settings)
+        except StoreError as exc:
+            raise _fail(str(exc)) from None
+        try:
+            caller = await runtime.keys.authenticate(token)
+            if caller is None:
+                raise _fail(f"{API_KEY_ENV} is not a valid API key")
+            try:
+                parsed: QueryPlan = TypeAdapter(QueryPlan).validate_python(raw)
+            except ValidationError as exc:
+                reason = f"invalid plan: {_problems(exc)}"
+                await runtime.queries.reject(reason, caller, "cli")
+                raise _fail(reason) from None
+            try:
+                return await runtime.queries.run(parsed, caller, "cli")
+            except QueryRejected as rejected:
+                raise _fail(f"rejected: {rejected.reason}") from None
+            except QueryFailed as failed:
+                raise _fail(f"{failed.code}: {failed.message}") from None
+        finally:
+            await runtime.close()
+
+    typer.echo(asyncio.run(run()).model_dump_json(indent=2))

@@ -29,6 +29,9 @@ from metricist.domain.names import (
     require_unique,
 )
 
+# The environment variable the CLI and server read the config path from.
+CONFIG_ENV = "METRICIST_CONFIG"
+
 
 class ConfigError(Exception):
     """The config file is missing, unreadable or invalid."""

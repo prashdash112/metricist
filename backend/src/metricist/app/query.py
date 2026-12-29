@@ -14,7 +14,6 @@ from metricist.connectors.base import Connector
 from metricist.connectors.errors import (
     AccessDenied,
     ConnectorError,
-    ConnectorUnavailable,
     InvalidPlan,
 )
 from metricist.domain.audit import AuditRecord, EntryPoint
@@ -35,6 +34,15 @@ class QueryRejected(Exception):
         self.reason = reason
 
 
+class QueryFailed(Exception):
+    """The source couldn't answer. `code` is the connector error code."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(f"{code}: {message}")
+        self.code = code
+        self.message = message
+
+
 class QueryService:
     def __init__(
         self,
@@ -52,7 +60,7 @@ class QueryService:
     async def run(
         self, plan: QueryPlan, principal: Principal, entry_point: EntryPoint
     ) -> Evidence:
-        """Evidence for an allowed plan. QueryRejected or ConnectorError otherwise."""
+        """Evidence for an allowed plan; QueryRejected or QueryFailed otherwise."""
         at = self._clock()
         started = time.perf_counter()
 
@@ -81,7 +89,7 @@ class QueryService:
         if connector is None:
             # Config lists the source but nothing serves it: a wiring bug.
             await audit("error", "unavailable: source is not connected")
-            raise ConnectorUnavailable(plan.source, "source is not connected")
+            raise QueryFailed("unavailable", "source is not connected")
         try:
             evidence = await connector.execute(connector.compile(plan), ctx)
         except (InvalidPlan, AccessDenied) as error:
@@ -89,7 +97,7 @@ class QueryService:
             raise QueryRejected(error.message) from None
         except ConnectorError as error:
             await audit("error", f"{error.code}: {error.message}")
-            raise
+            raise QueryFailed(error.code, error.message) from None
         except Exception:
             logger.exception("query failed", extra={"source": plan.source})
             await audit("error", "internal error")

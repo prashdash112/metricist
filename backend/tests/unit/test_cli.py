@@ -1,11 +1,21 @@
+import asyncio
+import json
+import os
 from pathlib import Path
 from typing import Any
 
 import pytest
+from test_policy import CONFIG, sql
+from test_query_service import Spy
 from typer.testing import CliRunner
 
 import metricist
+from metricist.app import runtime
 from metricist.cli import main
+from metricist.config import Config, load_config
+from metricist.connectors.base import Connector
+from metricist.store.audit import AuditLog
+from metricist.store.db import create_engine, store_url
 
 runner = CliRunner()
 
@@ -151,3 +161,135 @@ def test_the_config_path_can_come_from_the_environment(
 ) -> None:
     monkeypatch.setenv("METRICIST_CONFIG", str(config))
     assert cli("db", "upgrade").exit_code == 0
+
+
+@pytest.fixture
+def query_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    def fake_sources(config: Config) -> dict[str, Connector]:
+        return {"app": Spy()}
+
+    # Fake sources: unit tests never touch the network.
+    monkeypatch.setattr(runtime, "connectors_from", fake_sources)
+    path = tmp_path / "config.yaml"
+    path.write_text(
+        "version: 1\n"
+        "sources:\n"
+        "  - name: app\n"
+        "    kind: postgres\n"
+        "    dsn: ${DSN}\n"
+        "    tables:\n"
+        "      - {name: logins, time_column: occurred_at,"
+        " columns: [occurred_at, region, {name: user_id, sensitive: true}]}\n"
+        "store: {path: app.db}\n"
+    )
+    monkeypatch.setenv("DSN", "postgresql://u:changeme-local-only@h/app")
+    assert CONFIG.sources[0].name == "app"
+    assert cli("db", "upgrade", "-c", str(path)).exit_code == 0
+    created = cli(
+        "keys", "create", "-c", str(path), "--name", "me", "--principal", "alice"
+    )
+    monkeypatch.setenv("METRICIST_API_KEY", created.output.strip().splitlines()[-1])
+    return path
+
+
+def write_plan(tmp_path: Path, **changes: Any) -> Path:
+    path = tmp_path / "plan.json"
+    path.write_text(sql(**changes).model_dump_json())
+    return path
+
+
+def audit(config: Path) -> list[Any]:
+    async def read() -> list[Any]:
+        engine = create_engine(store_url(load_config(config).store))
+        try:
+            return await AuditLog(engine).recent()
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(read())
+
+
+def test_query_prints_evidence_as_json(query_config: Path, tmp_path: Path) -> None:
+    plan = write_plan(tmp_path, group_by=["region"])
+    result = cli("query", "-c", str(query_config), "--plan", str(plan))
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output)["source"] == "app"
+    (record,) = audit(query_config)
+    assert record.status == "ok" and record.entry_point == "cli"
+    assert record.principal.id == "alice"
+
+
+def test_query_needs_an_api_key(
+    query_config: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = write_plan(tmp_path)
+    monkeypatch.delenv("METRICIST_API_KEY")
+    missing = cli("query", "-c", str(query_config), "--plan", str(plan))
+    assert missing.exit_code == 1 and "set METRICIST_API_KEY" in missing.output
+    monkeypatch.setenv("METRICIST_API_KEY", "mtr_nope_nope")
+    wrong = cli("query", "-c", str(query_config), "--plan", str(plan))
+    assert wrong.exit_code == 1 and "not a valid API key" in wrong.output
+    assert audit(query_config) == []
+
+
+def test_query_reports_policy_rejections(query_config: Path, tmp_path: Path) -> None:
+    plan = write_plan(tmp_path, group_by=["user_id"])
+    result = cli("query", "-c", str(query_config), "--plan", str(plan))
+    assert result.exit_code == 1
+    assert "rejected: logins.user_id is sensitive" in result.output
+    assert [r.status for r in audit(query_config)] == ["rejected"]
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        ('{"kind": "postgres"}', "invalid plan: "),
+        ("{not json", "not readable JSON"),
+    ],
+)
+def test_query_reports_bad_plan_files(
+    query_config: Path, tmp_path: Path, content: str, message: str
+) -> None:
+    plan = tmp_path / "plan.json"
+    plan.write_text(content)
+    result = cli("query", "-c", str(query_config), "--plan", str(plan))
+    assert result.exit_code == 1 and message in result.output
+
+
+def test_serve_with_a_config_runs_the_configured_app(
+    config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    def fake_run(*args: Any, **kwargs: Any) -> None:
+        calls.append((args, kwargs))
+
+    monkeypatch.setattr(main.uvicorn, "run", fake_run)
+    levels: list[str] = []
+    monkeypatch.setattr(main, "configure_logging", levels.append)
+    monkeypatch.delenv("METRICIST_CONFIG", raising=False)
+
+    result = runner.invoke(main.app, ["serve", "-c", str(config)])
+
+    assert result.exit_code == 0, result.output
+    ((args, kwargs),) = calls
+    assert args == ("metricist.api.app:create_configured_app",)
+    assert kwargs["factory"] is True
+    assert os.environ["METRICIST_CONFIG"] == str(config.resolve())
+
+
+def test_serve_refuses_a_broken_config_before_starting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[Any] = []
+
+    def fake_run(*args: Any, **kwargs: Any) -> None:
+        calls.append(args)
+
+    monkeypatch.setattr(main.uvicorn, "run", fake_run)
+    levels: list[str] = []
+    monkeypatch.setattr(main, "configure_logging", levels.append)
+    broken = tmp_path / "broken.yaml"
+    broken.write_text("version: 2\n")
+    result = runner.invoke(main.app, ["serve", "-c", str(broken)])
+    assert result.exit_code == 1 and calls == []

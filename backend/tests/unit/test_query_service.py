@@ -9,14 +9,13 @@ from typing import Any
 import pytest
 from test_policy import ALICE, BOT, CONFIG, sql
 
-from metricist.app.query import QueryRejected, QueryService
+from metricist.app.query import QueryFailed, QueryRejected, QueryService
 from metricist.config import StoreConfig
 from metricist.connectors.base import (
     Connector,
     ExecutionContext,
     NativeQuery,
 )
-from metricist.connectors.errors import ConnectorUnavailable
 from metricist.connectors.fake import FakeConnector, Fault
 from metricist.domain.audit import AuditRecord
 from metricist.domain.evidence import Evidence
@@ -111,7 +110,7 @@ def test_source_failures_are_audited_as_errors_and_raised(tmp_path: Path) -> Non
         lambda s: s.run(sql(), ALICE, "api"),
         {"app": Spy(fault="unavailable")},
     )
-    assert isinstance(error, ConnectorUnavailable)
+    assert isinstance(error, QueryFailed) and error.code == "unavailable"
     assert record.status == "error"
     assert record.reason == "unavailable: source is unreachable"
 
@@ -130,7 +129,7 @@ def test_unexpected_failures_are_audited_without_details(tmp_path: Path) -> None
 
 def test_a_configured_source_without_a_connector_is_an_error(tmp_path: Path) -> None:
     error, (record,) = run(tmp_path, lambda s: s.run(sql(), ALICE, "api"), {})
-    assert isinstance(error, ConnectorUnavailable)
+    assert isinstance(error, QueryFailed) and error.code == "unavailable"
     assert record.status == "error"
 
 
