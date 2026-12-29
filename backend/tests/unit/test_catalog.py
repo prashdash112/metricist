@@ -273,3 +273,7 @@ def test_definitions_for_an_unconfigured_source_are_never_rendered() -> None:
     other: Config = CONFIG.model_copy(update={"sources": [CONFIG.sources[1]]})
     builder = ContextBuilder(Catalog(definitions=(unsafe_definition(),)), other)
     assert builder.render(builder.select("logins")) == ""
+
+
+def test_single_letters_are_not_words() -> None:
+    assert words("what's a p95?") == {"p95"}

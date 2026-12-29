@@ -38,7 +38,8 @@ def words(text: str) -> set[str]:
     """Lower-case word stems: plurals fold onto the singular."""
     found: set[str] = set()
     for word in re.findall(r"[a-z0-9]+", text.lower()):
-        if word in _STOPWORDS:
+        # Single letters are leftovers like the "s" in "what's".
+        if word in _STOPWORDS or len(word) < 2:
             continue
         found.add(word[:-1] if len(word) > 3 and word.endswith("s") else word)
     return found
@@ -85,7 +86,7 @@ class ContextBuilder:
         for d in definitions:
             if not self._safe(d):
                 continue
-            dimensions = self._dimensions(d)
+            dimensions = self.dimensions(d)
             blocks.append(
                 "\n".join(
                     [
@@ -103,7 +104,8 @@ class ContextBuilder:
         described = words(" ".join([d.description, *d.dimensions]))
         return _NAME * len(asked & named) + _TEXT * len(asked & (described - named))
 
-    def _dimensions(self, d: MetricDefinition) -> list[str]:
+    def dimensions(self, d: MetricDefinition) -> list[str]:
+        """The definition's dimensions that config allows and doesn't mark sensitive."""
         target = d.plan.table if d.plan.kind == "postgres" else d.plan.metric
         allowed = self._allowed.get(d.source, {}).get(target, set())
         return [name for name in d.dimensions if name in allowed]
