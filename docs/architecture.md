@@ -248,6 +248,14 @@ for (`on_behalf_of`); the principal model enforces this before writing,
 and a check constraint enforces it in the database. Revoked keys stop
 authenticating at once and stay listed.
 
+**Query API.** `POST /api/v1/query` and `metricist query --plan` run a
+typed plan with no model involved. Both authenticate with an API key (a
+bearer token, or `METRICIST_API_KEY` for the CLI) before anything else,
+so unauthenticated callers can't even learn what a valid plan looks
+like. `metricist serve --config` opens the sources and the app database
+on startup, and `/readyz` then also checks each of them. Examples and
+error codes are in [`api.md`](api.md).
+
 **Audit log.** One `audit_records` row per execution attempt: when, the
 principal (and `on_behalf_of` for agents), the entry point, the plan as
 JSON, the definition versions, the status, the reason for a rejection or

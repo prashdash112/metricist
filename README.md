@@ -7,9 +7,11 @@ with the exact query behind every number.
 The same query layer will be exposed over MCP, so AI agents get answers
 through the same read-only, audited path as people.
 
-Status: pre-alpha. Nothing here runs yet. What's planned is in
-[docs/ROADMAP.md](docs/ROADMAP.md), and the design is in
-[docs/architecture.md](docs/architecture.md).
+Status: pre-alpha. Typed query plans can be run against Postgres and
+Prometheus from the HTTP API and the CLI, with API keys, policy checks and
+an audit log; see [docs/api.md](docs/api.md). Asking in plain English
+isn't built yet. What's planned is in [docs/ROADMAP.md](docs/ROADMAP.md),
+and the design is in [docs/architecture.md](docs/architecture.md).
 
 ## License
 
