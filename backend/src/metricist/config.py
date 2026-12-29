@@ -102,6 +102,9 @@ class PostgresSource(_Strict):
     name: Identifier
     dsn: Secret
     tables: list[Table] = Field(min_length=1)
+    # Queries whose estimated cost (Postgres planner units) is higher are
+    # refused before they run.
+    max_cost: PositiveFloat = 1_000_000
 
     @model_validator(mode="after")
     def _check_tables(self) -> Self:

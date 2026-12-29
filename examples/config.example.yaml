@@ -37,6 +37,9 @@ sources:
           # dimension.
           - name: email
             sensitive: true
+    # Queries the Postgres planner estimates above this cost are refused
+    # before they run. This is the default; raise it for large tables.
+    max_cost: 1000000
 
   - name: metrics
     kind: prometheus

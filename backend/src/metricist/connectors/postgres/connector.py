@@ -1,16 +1,20 @@
-"""Connections, health, discovery and compiling for one Postgres source.
+"""One Postgres source: connections, discovery, compiling and running queries.
 
 Every pooled connection is opened read-only with a statement timeout, so
 nothing sent through it can write or run unbounded, whatever the compiler
-produces. Driver errors are translated into typed connector errors; their
-text never leaves this module because it can include hosts and user names.
+produces. Each query also runs in its own transaction with the caller's
+shorter timeout, after the planner's cost estimate is checked. Driver
+errors are translated into typed connector errors; their text never
+leaves this module because it can include hosts and user names.
 """
 
 import asyncio
 import logging
+import math
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
-from typing import get_args
+from datetime import timedelta
+from typing import Any, get_args
 
 from sqlalchemy import URL, bindparam, text
 from sqlalchemy.engine import make_url
@@ -35,8 +39,10 @@ from metricist.connectors.errors import (
     ConnectorTimeout,
     ConnectorUnavailable,
     InvalidPlan,
+    ResultTooLarge,
 )
-from metricist.connectors.postgres.compiler import compile_plan
+from metricist.connectors.postgres.compiler import compile_plan, driver_params
+from metricist.connectors.postgres.results import to_evidence
 from metricist.domain.evidence import Evidence
 from metricist.domain.plan import PostgresAggregation, PostgresPlan, QueryPlan
 
@@ -45,6 +51,7 @@ logger = logging.getLogger(__name__)
 CONNECT_TIMEOUT_SECONDS = 5.0
 STATEMENT_TIMEOUT_SECONDS = 30
 POOL_SIZE = 5
+DEFAULT_MAX_RANGE_DAYS = 90
 
 _SCHEMES = {"postgres", "postgresql", "postgresql+asyncpg"}
 
@@ -56,6 +63,8 @@ _COLUMNS = text(
     " WHERE (table_schema || '.' || table_name) IN :tables"
 ).bindparams(bindparam("tables", expanding=True))
 _TIMESCALE = text("SELECT 1 FROM pg_extension WHERE extname = 'timescaledb'")
+# is_local=true: the setting ends with the query's transaction.
+_TIMEOUT = text("SELECT set_config('statement_timeout', :timeout, true)")
 
 
 def engine_url(dsn: str) -> URL:
@@ -134,7 +143,10 @@ def translate_error(source: str, error: BaseException) -> ConnectorError:
     if code == "3D000":
         return ConnectorUnavailable(source, "the configured database does not exist")
     if code == "57014":
-        return ConnectorTimeout(source, f"query exceeded {STATEMENT_TIMEOUT_SECONDS}s")
+        return ConnectorTimeout(source, "the query exceeded its time limit")
+    if code.startswith("22"):
+        # asyncpg reports values it can't encode for a column this way too.
+        return InvalidPlan(source, "a filter value doesn't fit its column's type")
     if code in ("42501", "25006"):
         return AccessDenied(source, "the database refused the query")
     if code == "53300":
@@ -145,8 +157,12 @@ def translate_error(source: str, error: BaseException) -> ConnectorError:
 
 
 class PostgresConnector(Connector):
-    def __init__(self, source: PostgresSource) -> None:
+    def __init__(
+        self, source: PostgresSource, *, max_range_days: int = DEFAULT_MAX_RANGE_DAYS
+    ) -> None:
+        """`max_range_days` is the longest time range a plan may cover."""
         self._source = source
+        self._max_range = timedelta(days=max_range_days)
         # Until discover() narrows it to what exists, plans are checked
         # against the config allowlist alone.
         self._discovery = build_discovery(
@@ -211,14 +227,50 @@ class PostgresConnector(Connector):
         )
         if not isinstance(plan, PostgresPlan):  # check_plan already ensures this
             raise InvalidPlan(self.name, "not a Postgres plan")
+        if plan.time_range.duration > self._max_range:
+            raise InvalidPlan(
+                self.name, f"time range is longer than {self._max_range.days} days"
+            )
         return compile_plan(plan, entity, timescale=self._timescale)
 
     async def execute(self, query: NativeQuery, ctx: ExecutionContext) -> Evidence:
-        """Not built yet: Postgres queries can't be run."""
-        raise NotImplementedError("Postgres queries can't be run yet")
+        """Run a compiled query within ctx limits, refusing costly plans first."""
+        if query.source != self.name:
+            raise InvalidPlan(self.name, f"query is for source {query.source!r}")
+        params = driver_params(query)
+        limit = params.get("limit")
+        if not isinstance(limit, int):
+            raise InvalidPlan(self.name, "query has no row limit")
+        cap = min(limit, ctx.max_rows)
+        # One extra row shows whether anything was cut off.
+        params["limit"] = cap + 1
+        seconds = min(ctx.timeout_seconds, STATEMENT_TIMEOUT_SECONDS)
+        timeout = f"{max(1, math.ceil(seconds * 1000))}ms"
+        statement = text(query.text)
+        async with self.connect() as conn, conn.begin():
+            await conn.execute(_TIMEOUT, {"timeout": timeout})
+            cost = await self._estimate(conn, query.text, params)
+            if cost > self._source.max_cost:
+                raise ResultTooLarge(
+                    self.name, "the query would scan too much data; narrow it"
+                )
+            rows = (await conn.execute(statement, params)).mappings().all()
+        return to_evidence(self.name, self.explain(query), rows, cap=cap)
 
     async def close(self) -> None:
         await self._engine.dispose()
+
+    async def _estimate(
+        self, conn: AsyncConnection, query: str, params: dict[str, Any]
+    ) -> float:
+        """The planner's total cost estimate, without running the query."""
+        explained = await conn.scalar(text(f"EXPLAIN (FORMAT JSON) {query}"), params)
+        try:
+            return float(explained[0]["Plan"]["Total Cost"])
+        except TypeError, KeyError, IndexError, ValueError:
+            raise ConnectorUnavailable(
+                self.name, "the database returned an unreadable query plan"
+            ) from None
 
     @asynccontextmanager
     async def connect(self) -> AsyncGenerator[AsyncConnection]:

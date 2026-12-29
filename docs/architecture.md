@@ -123,7 +123,8 @@ tests.
   `default_transaction_read_only = on` and a 30 second
   `statement_timeout` on every pooled connection, so a role that could
   write still can't.
-- `statement_timeout` on every query, never above that ceiling.
+- Each query runs in its own transaction with `statement_timeout` set to
+  the caller's limit, never above that ceiling.
 - Discovery lists only configured tables and columns that exist and the
   role can read. Unqualified table names are in the `public` schema.
 - Driver errors become typed errors; only the SQLSTATE code is logged.
@@ -138,9 +139,18 @@ tests.
 - Bucketed results are ordered by time. Grouped results without a bucket
   are ordered by value, largest first, so the plan's `limit` gives the
   top N.
-- A time filter is mandatory on time-series queries.
-- Row cap on every query.
-- An `EXPLAIN` cost guard runs before executing expensive shapes.
+- Every query filters on the table's time column; a table without one
+  can't be queried. Ranges longer than `policy.max_time_range_days` are
+  rejected at compile time. Group-by columns can't be named `bucket` or
+  `value`, which are the output columns.
+- At most the smaller of the plan's `limit` and the caller's row cap comes
+  back. One extra row is fetched, and if it arrives the evidence is
+  marked truncated with a caveat.
+- Before running, `EXPLAIN` checks the planner's cost estimate; above the
+  source's `max_cost` the query is refused with `ResultTooLarge`.
+- A filter value the column's type can't hold is `InvalidPlan`.
+- Each set of group values becomes one evidence series; buckets become
+  point timestamps.
 
 **Prometheus**
 - PromQL is built from the plan, never taken from the model.

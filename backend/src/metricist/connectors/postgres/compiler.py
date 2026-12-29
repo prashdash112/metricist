@@ -6,8 +6,10 @@ they come from the plan's closed list and are written into the text,
 because Postgres can't match a bound parameter in GROUP BY to the same
 expression in SELECT.
 
-Results come back ordered: by bucket when there is one, otherwise by value
-from largest with empty values last, so LIMIT gives the top N groups.
+Every query filters on the table's time column, so a table without one
+can't be queried. Results come back ordered: by bucket when there is one,
+otherwise by value from largest with empty values last, so LIMIT gives the
+top N groups.
 """
 
 import operator
@@ -56,34 +58,40 @@ _COMPARE: dict[str, Callable[[Any, Any], ColumnElement[bool]]] = {
 
 # Parameters holding the time range; the driver needs them as datetimes.
 TIME_PARAMS = ("start", "end")
+# Output column names; a group named the same would be unreadable.
+RESERVED = frozenset({"bucket", "value"})
 
 
 def compile_plan(
     plan: PostgresPlan, entity: DiscoveredEntity, *, timescale: bool = False
 ) -> NativeQuery:
     """Compile a plan already checked against `entity`. Pure and deterministic."""
+    if entity.time_column is None:
+        raise InvalidPlan(plan.source, f"{plan.table} has no time column to filter on")
+    clashes = RESERVED.intersection(plan.group_by)
+    if clashes:
+        raise InvalidPlan(plan.source, f"can't group by {', '.join(sorted(clashes))}")
     schema, _, name = plan.table.rpartition(".")
     columns: list[ColumnClause[Any]] = [column(field.name) for field in entity.fields]
     source = table(name, *columns, schema=schema or None)
+    time = source.c[entity.time_column]
     groups = [source.c[field] for field in plan.group_by]
     value = _aggregate(plan, source).label("value")
-
-    bucket: ColumnElement[Any] | None = None
-    if plan.bucket is not None:
-        if entity.time_column is None:
-            raise InvalidPlan(plan.source, f"{plan.table} has no time column to bucket")
-        bucket = _bucket(plan.bucket, source.c[entity.time_column], timescale).label(
-            "bucket"
-        )
+    bucket = (
+        None
+        if plan.bucket is None
+        else _bucket(plan.bucket, time, timescale).label("bucket")
+    )
 
     keys = [*([bucket] if bucket is not None else []), *groups]
-    query: Select[Any] = select(*keys, value).select_from(source)
-    if entity.time_column is not None:
-        time = source.c[entity.time_column]
-        query = query.where(
+    query: Select[Any] = (
+        select(*keys, value)
+        .select_from(source)
+        .where(
             time >= bindparam("start", plan.time_range.start.isoformat()),
             time < bindparam("end", plan.time_range.end.isoformat()),
         )
+    )
     for index, condition in enumerate(plan.filters):
         query = query.where(_filter(source, condition, f"f{index}"))
     if keys:
