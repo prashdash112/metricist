@@ -3,7 +3,9 @@
 To test a connector, subclass `ConnectorContract` in a module named
 `test_<connector>.py`, name the class `Test...`, and override the fixtures
 below. `failing` may return None for faults a backend can't simulate; those
-tests are skipped. Real backends mark their module `integration`.
+tests are skipped. Real backends mark their module `integration`. Every
+test is async so fixtures can be async too, and close what they open on
+the test's event loop.
 """
 
 from collections.abc import Callable
@@ -115,7 +117,8 @@ class ConnectorContract:
         """Strings (passwords, DSNs, hosts) no error may contain."""
         raise NotImplementedError
 
-    def test_capabilities_use_the_plan_vocabulary(
+    @pytest.mark.anyio
+    async def test_capabilities_use_the_plan_vocabulary(
         self, connector: Connector, valid_plan: QueryPlan
     ) -> None:
         caps = connector.capabilities()
@@ -142,20 +145,23 @@ class ConnectorContract:
         )
         assert target in names
 
-    def test_compile_is_deterministic(
+    @pytest.mark.anyio
+    async def test_compile_is_deterministic(
         self, connector: Connector, valid_plan: QueryPlan
     ) -> None:
         first = connector.compile(valid_plan)
         assert first == connector.compile(valid_plan)
         assert first.source == connector.name
 
-    def test_compile_rejects_unlisted_targets(
+    @pytest.mark.anyio
+    async def test_compile_rejects_unlisted_targets(
         self, connector: Connector, unlisted_plan: QueryPlan
     ) -> None:
         with pytest.raises(InvalidPlan):
             connector.compile(unlisted_plan)
 
-    def test_compile_rejects_other_sources_and_kinds(
+    @pytest.mark.anyio
+    async def test_compile_rejects_other_sources_and_kinds(
         self, connector: Connector, valid_plan: QueryPlan
     ) -> None:
         with pytest.raises(InvalidPlan):
@@ -163,7 +169,8 @@ class ConnectorContract:
         with pytest.raises(InvalidPlan):
             connector.compile(other_kind(valid_plan))
 
-    def test_compile_refuses_sensitive_outputs(
+    @pytest.mark.anyio
+    async def test_compile_refuses_sensitive_outputs(
         self, connector: Connector, sensitive_plan: QueryPlan
     ) -> None:
         with pytest.raises(AccessDenied):
