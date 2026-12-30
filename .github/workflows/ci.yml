@@ -43,3 +43,4 @@ jobs:
         env:
           DEMO_ANCHOR: "2026-12-01"
       - run: make test-integration
+      - run: make eval

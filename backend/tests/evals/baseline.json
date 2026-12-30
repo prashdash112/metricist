@@ -1,0 +1,4 @@
+{
+  "fake": {"plan_validity": 1.0, "result_match": 1.0},
+  "live": {"plan_validity": 0.0, "result_match": 0.0}
+}

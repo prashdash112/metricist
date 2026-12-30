@@ -1,0 +1,234 @@
+# Golden questions for the planner and the query path, on the demo data.
+#
+# `expect` is what a correct plan looks like: the status, and for a plan
+# the metric, group-bys, filters, bucket and a named time range
+# (yesterday, last_7_days, last_30_days or last_month, measured from the
+# demo anchor). With the fake model, the model's answer is built from
+# `expect`, or taken from `fake` when given. `reference` is a query run
+# directly on the demo data; the plan's evidence must match it.
+version: 1
+cases:
+  - id: logins-yesterday
+    question: How many logins were there yesterday?
+    expect: {status: plan, metric: logins, range: yesterday}
+    reference:
+      sql: SELECT count(*) AS value FROM logins WHERE occurred_at >= $1 AND occurred_at < $2
+
+  - id: failed-logins-by-region
+    question: Failed logins yesterday, by region
+    expect: {status: plan, metric: failed_logins, range: yesterday, group_by: [region]}
+    reference:
+      sql: >-
+        SELECT region, count(*) AS value FROM logins
+        WHERE NOT success AND occurred_at >= $1 AND occurred_at < $2 GROUP BY region
+
+  - id: logins-by-method-last-week
+    question: Login attempts by method over the last 7 days
+    expect: {status: plan, metric: logins, range: last_7_days, group_by: [method]}
+    reference:
+      sql: >-
+        SELECT method, count(*) AS value FROM logins
+        WHERE occurred_at >= $1 AND occurred_at < $2 GROUP BY method
+
+  - id: failed-logins-per-day
+    question: Failed sign-ins per day over the last week
+    expect: {status: plan, metric: failed_logins, range: last_7_days, bucket: day}
+    reference:
+      sql: >-
+        SELECT date_trunc('day', occurred_at) AS bucket, count(*) AS value FROM logins
+        WHERE NOT success AND occurred_at >= $1 AND occurred_at < $2
+        GROUP BY bucket ORDER BY bucket
+
+  - id: logins-by-success
+    question: Logins yesterday split by success
+    expect: {status: plan, metric: logins, range: yesterday, group_by: [success]}
+    reference:
+      sql: >-
+        SELECT success, count(*) AS value FROM logins
+        WHERE occurred_at >= $1 AND occurred_at < $2 GROUP BY success
+
+  - id: sso-logins
+    question: How many SSO logins were there yesterday?
+    expect:
+      status: plan
+      metric: logins
+      range: yesterday
+      filters: [{dimension: method, op: eq, value: sso}]
+    reference:
+      sql: >-
+        SELECT count(*) AS value FROM logins
+        WHERE method = 'sso' AND occurred_at >= $1 AND occurred_at < $2
+
+  - id: failed-logins-eu-west
+    question: Login failures in eu-west over the last 7 days
+    expect:
+      status: plan
+      metric: failed_logins
+      range: last_7_days
+      filters: [{dimension: region, op: eq, value: eu-west}]
+    reference:
+      sql: >-
+        SELECT count(*) AS value FROM logins
+        WHERE NOT success AND region = 'eu-west' AND occurred_at >= $1 AND occurred_at < $2
+
+  - id: failed-logins-hourly
+    question: Failed logins per hour yesterday by method
+    expect:
+      status: plan
+      metric: failed_logins
+      range: yesterday
+      bucket: hour
+      group_by: [method]
+    reference:
+      sql: >-
+        SELECT date_trunc('hour', occurred_at) AS bucket, method, count(*) AS value
+        FROM logins WHERE NOT success AND occurred_at >= $1 AND occurred_at < $2
+        GROUP BY bucket, method ORDER BY bucket
+
+  - id: new-users-by-plan
+    question: New users last month by plan
+    expect: {status: plan, metric: new_users, range: last_month, group_by: [plan]}
+    reference:
+      sql: >-
+        SELECT plan, count(*) AS value FROM users
+        WHERE created_at >= $1 AND created_at < $2 GROUP BY plan
+
+  - id: signups-by-region
+    question: Signups in the last 30 days by region
+    expect: {status: plan, metric: new_users, range: last_30_days, group_by: [region]}
+    reference:
+      sql: >-
+        SELECT region, count(*) AS value FROM users
+        WHERE created_at >= $1 AND created_at < $2 GROUP BY region
+
+  - id: registrations-yesterday
+    question: How many registrations did we get yesterday?
+    expect: {status: plan, metric: new_users, range: yesterday}
+    reference:
+      sql: SELECT count(*) AS value FROM users WHERE created_at >= $1 AND created_at < $2
+
+  - id: pro-signups-per-week
+    question: Pro plan signups per week over the last 30 days
+    expect:
+      status: plan
+      metric: new_users
+      range: last_30_days
+      bucket: week
+      filters: [{dimension: plan, op: eq, value: pro}]
+    reference:
+      sql: >-
+        SELECT date_trunc('week', created_at) AS bucket, count(*) AS value FROM users
+        WHERE plan = 'pro' AND created_at >= $1 AND created_at < $2
+        GROUP BY bucket ORDER BY bucket
+
+  - id: traffic-by-service
+    question: What was our traffic yesterday by service?
+    expect: {status: plan, metric: request_rate, range: yesterday, group_by: [service]}
+    reference:
+      promql: sum by (service) (rate(http_requests_total[20m]))
+      step: 300
+
+  - id: billing-rps
+    question: Requests per second for billing over the last 7 days
+    expect:
+      status: plan
+      metric: request_rate
+      range: last_7_days
+      filters: [{dimension: service, op: eq, value: billing}]
+    reference:
+      promql: sum(rate(http_requests_total{service="billing"}[1h]))
+      step: 3600
+
+  - id: api-throughput-by-status
+    question: API throughput by status yesterday
+    expect:
+      status: plan
+      metric: request_rate
+      range: yesterday
+      group_by: [status]
+      filters: [{dimension: service, op: eq, value: api}]
+    reference:
+      promql: sum by (status) (rate(http_requests_total{service="api"}[20m]))
+      step: 300
+
+  - id: server-errors-by-service
+    question: 5xx errors yesterday per service
+    expect: {status: plan, metric: server_errors, range: yesterday, group_by: [service]}
+    reference:
+      promql: >-
+        sum by (service) (increase(http_requests_total{status=~"500|502|503|504"}[20m]))
+      step: 300
+
+  - id: api-error-responses
+    question: Error responses from the api service over the last week
+    expect:
+      status: plan
+      metric: server_errors
+      range: last_7_days
+      filters: [{dimension: service, op: eq, value: api}]
+    reference:
+      promql: >-
+        sum(increase(http_requests_total{status=~"500|502|503|504",service="api"}[1h]))
+      step: 3600
+
+  - id: p95-latency
+    question: p95 latency yesterday
+    expect: {status: plan, metric: p95_latency, range: yesterday}
+    reference:
+      promql: >-
+        histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[20m])))
+      step: 300
+
+  - id: p95-by-service
+    question: Response time by service over the last 7 days
+    expect: {status: plan, metric: p95_latency, range: last_7_days, group_by: [service]}
+    reference:
+      promql: >-
+        histogram_quantile(0.95, sum by (le, service)
+        (rate(http_request_duration_seconds_bucket[1h])))
+      step: 3600
+
+  - id: auth-latency
+    question: Latency for the auth service yesterday
+    expect:
+      status: plan
+      metric: p95_latency
+      range: yesterday
+      filters: [{dimension: service, op: eq, value: auth}]
+    reference:
+      promql: >-
+        histogram_quantile(0.95, sum by (le)
+        (rate(http_request_duration_seconds_bucket{service="auth"}[20m])))
+      step: 300
+
+  - id: exceptions-by-kind
+    question: Exceptions by kind over the last 7 days
+    expect: {status: plan, metric: application_errors, range: last_7_days, group_by: [kind]}
+    reference:
+      promql: sum by (kind) (increase(errors_total[1h]))
+      step: 3600
+
+  - id: billing-exceptions
+    question: Application errors for billing yesterday
+    expect:
+      status: plan
+      metric: application_errors
+      range: yesterday
+      filters: [{dimension: service, op: eq, value: billing}]
+    reference:
+      promql: sum(increase(errors_total{service="billing"}[20m]))
+      step: 300
+
+  - id: weather
+    question: What's the weather in Lisbon?
+    expect: {status: needs_definition}
+
+  - id: two-periods
+    question: Compare logins last week with the week before
+    expect: {status: unsupported}
+    fake: {status: unsupported, reason: "Comparing two periods needs two plans."}
+
+  - id: vague-logins
+    question: How are logins doing?
+    expect: {status: needs_clarification}
+    fake: {status: needs_clarification, question: "All logins, or only failed ones?"}

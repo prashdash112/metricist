@@ -56,5 +56,8 @@ venv = ".venv"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["--strict-markers", "-m", "not integration"]
-markers = ["integration: needs the demo stack; run with -m integration"]
+addopts = ["--strict-markers", "-m", "not integration and not eval"]
+markers = [
+    "integration: needs the demo stack; run with -m integration",
+    "eval: golden questions on the demo stack; run with make eval",
+]
