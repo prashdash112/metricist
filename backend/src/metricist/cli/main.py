@@ -10,6 +10,7 @@ from typing import Annotated, Literal
 
 import typer
 import uvicorn
+from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import TypeAdapter, ValidationError
 from rich.console import Console
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -25,6 +26,7 @@ from metricist.domain.evidence import Evidence
 from metricist.domain.plan import QueryPlan
 from metricist.llm.errors import LLMError
 from metricist.llm.planner import PlanningFailed
+from metricist.mcp.server import authenticate, build_server
 from metricist.store.db import (
     StoreError,
     check_current,
@@ -339,3 +341,50 @@ def ask_command(
         typer.echo(result.model_dump_json(indent=2))
     else:
         render(result, Console())
+
+
+@app.command("mcp")
+def mcp_command(
+    config: ConfigPath,
+    http: Annotated[
+        bool,
+        typer.Option("--http", help="Serve streamable HTTP at /mcp instead of stdio."),
+    ] = False,
+    host: Annotated[
+        str,
+        typer.Option(help="With --http: interface to bind."),
+    ] = "127.0.0.1",
+    port: Annotated[int, typer.Option(help="With --http: port to listen on.")] = 8001,
+) -> None:
+    """Run the MCP server for AI agents.
+
+    Over stdio, every call uses the agent key in METRICIST_API_KEY. Over
+    HTTP, each request sends its own as a bearer token.
+    """
+    token = os.environ.get(API_KEY_ENV, "")
+    if not http and not token:
+        raise _fail(f"set {API_KEY_ENV} to an agent key from `metricist keys create`")
+    settings = _config(config)
+    # stdout carries the protocol over stdio, so logs go to stderr.
+    configure_logging("WARNING")
+
+    async def run() -> None:
+        try:
+            runtime = await Runtime.open(settings)
+        except (StoreError, CatalogError, ValueError) as exc:
+            raise _fail(str(exc)) from None
+        try:
+            if not http:
+                try:
+                    await authenticate(runtime, token)
+                except ToolError as error:
+                    raise _fail(str(error)) from None
+            server = build_server(runtime, stdio_key=None if http else token)
+            if http:
+                await server.run_streamable_http_async(host=host, port=port)
+            else:
+                await server.run_stdio_async()
+        finally:
+            await runtime.close()
+
+    asyncio.run(run())

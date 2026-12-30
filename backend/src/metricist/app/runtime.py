@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from metricist.app.ask import AskService
 from metricist.app.query import QueryService
 from metricist.catalog.context import ContextBuilder
-from metricist.catalog.loader import load_catalog
+from metricist.catalog.loader import Catalog, load_catalog
 from metricist.config import Config, PostgresSource
 from metricist.connectors.base import Connector
 from metricist.connectors.errors import ConnectorError
@@ -56,6 +56,9 @@ class Runtime:
     connectors: Mapping[str, Connector]
     keys: KeyStore
     queries: QueryService
+    # Only when a catalog is configured.
+    catalog: Catalog | None = None
+    context: ContextBuilder | None = None
     # Only when a model and a catalog are configured.
     asks: AskService | None = None
     llm: LLMProvider | None = None
@@ -77,15 +80,19 @@ class Runtime:
             raise
         connectors = connectors_from(config)
         queries = QueryService(Policy(config), connectors, AuditLog(engine))
+        catalog: Catalog | None = None
+        context: ContextBuilder | None = None
         llm: LLMProvider | None = None
         asks: AskService | None = None
         try:
-            if config.llm is not None and config.catalog.path is not None:
+            if config.catalog.path is not None:
                 catalog = load_catalog(config.catalog.path, config)
+                context = ContextBuilder(catalog, config)
+            if config.llm is not None and catalog is not None and context is not None:
                 llm = provider_from(config.llm)
                 timezone = ZoneInfo(config.planner.timezone)
                 asks = AskService(
-                    Planner(llm, ContextBuilder(catalog, config), timezone=timezone),
+                    Planner(llm, context, timezone=timezone),
                     AnswerWriter(llm, timezone=timezone),
                     queries,
                     catalog,
@@ -99,6 +106,8 @@ class Runtime:
             connectors=connectors,
             keys=KeyStore(engine),
             queries=queries,
+            catalog=catalog,
+            context=context,
             asks=asks,
             llm=llm,
         )
