@@ -1,0 +1,8 @@
+# Only what the image needs goes into the build context.
+*
+!backend/pyproject.toml
+!backend/uv.lock
+!backend/.python-version
+!backend/src/
+!examples/catalog.example.yaml
+**/__pycache__
