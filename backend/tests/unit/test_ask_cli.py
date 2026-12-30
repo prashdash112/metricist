@@ -1,16 +1,21 @@
 """`metricist ask`: the answer, a table with sparklines, and the query."""
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
+from rich.console import Console
 from test_ask import ANSWER, PLAN, QUESTION, planner, write_config, writer
 from test_ask import fake_sources as fake_sources  # autouse: env and fake sources
 from typer.testing import CliRunner
 
+from metricist.app.ask import AskResult
 from metricist.cli import main
-from metricist.cli.render import sparkline
+from metricist.cli.render import render, sparkline
+from metricist.domain.dashboard import ChartSpec
+from metricist.domain.evidence import Evidence, Point, Series
 
 runner = CliRunner()
 
@@ -75,3 +80,35 @@ def test_long_sparklines_are_averaged_down() -> None:
     assert sparkline([float(i) for i in range(400)], width=40) == sparkline(
         [float(i) for i in range(40)], width=40
     )
+
+
+def test_long_series_fit_an_80_column_terminal() -> None:
+    start = datetime(2026, 12, 1, tzinfo=UTC)
+    evidence = Evidence(
+        source="metrics",
+        query="histogram_quantile(0.95, ...)",
+        unit="seconds",
+        series=[
+            Series(
+                labels={"service": name},
+                points=[
+                    Point(timestamp=start + timedelta(minutes=5 * i), value=i * 0.001)
+                    for i in range(288)
+                ],
+            )
+            for name in ("billing", "auth", "api")
+        ],
+    )
+    result = AskResult(
+        question="p95 latency by service yesterday",
+        status="answered",
+        text="Latency by service.",
+        chart=ChartSpec(type="line", title="p95_latency", unit="seconds"),
+        evidence=evidence,
+        source="metrics",
+        query=evidence.query,
+        duration_ms=12,
+    )
+    console = Console(width=80, record=True)
+    render(result, console)
+    assert "…" not in console.export_text()

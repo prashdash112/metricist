@@ -8,7 +8,8 @@ from metricist.app.ask import AskResult
 from metricist.domain.evidence import Series
 
 SPARKS = "▁▂▃▄▅▆▇█"
-SPARK_WIDTH = 40
+# Narrow enough for the table to fit an 80-column terminal.
+SPARK_WIDTH = 20
 MAX_ROWS = 20
 
 
