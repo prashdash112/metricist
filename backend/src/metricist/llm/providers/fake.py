@@ -3,7 +3,9 @@
 A fixture file is a JSON list. Each entry has `match`, a piece of text to
 look for in the prompt ("*" matches anything), and one of: `output`, a JSON
 value returned as the answer; `raw`, text returned as is (to test invalid
-output); or `error`, an LLM error code to raise. The first match wins.
+output); or `error`, an LLM error code to raise. An optional `format`
+limits the entry to one kind of request, such as `PlannerOutput` or
+`AnswerOutput`. The first match wins.
 """
 
 import json
@@ -40,6 +42,7 @@ class Fixture(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     match: str
+    format: str | None = None
     output: JsonValue = None
     raw: str | None = None
     error: (
@@ -95,7 +98,13 @@ class FakeProvider(LLMProvider):
     ) -> Completion:
         self.prompts.append(prompt)
         fixture = next(
-            (f for f in self._fixtures if f.match == "*" or f.match in prompt), None
+            (
+                f
+                for f in self._fixtures
+                if (f.match == "*" or f.match in prompt)
+                and f.format in (None, schema_name)
+            ),
+            None,
         )
         if fixture is None:
             raise LLMRejected(NAME, "no fixture matches the prompt")

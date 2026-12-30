@@ -211,6 +211,34 @@ plan again before it runs.
   result is `PlanningFailed`: invalid output never becomes a plan.
 - Token use is summed across both attempts.
 
+## Answers and charts
+
+`llm/writer.py` turns evidence into a short answer, and
+`answers/charts.py` picks how to draw it. Both work from `Evidence` only.
+
+- The chart comes from the shape of the evidence, by fixed rules: values
+  over time are a line chart, one value per group is a bar chart and a
+  single value is a stat. The model never chooses a chart or produces
+  chart data.
+- Empty evidence, or evidence whose values are all empty, never reaches
+  the model. The answer is "insufficient data" for the metric and range,
+  and says that this doesn't mean nothing happened.
+- The writer is shown the question and a text summary of the evidence
+  (`answers/summary.py`): the metric, unit, time range and, per series,
+  the value or the first, last, minimum, maximum and average, with
+  totals for counts. These are computed in code so the model can quote
+  them instead of doing arithmetic. Queries, sources and rows don't go
+  in. Both parts are fenced as data.
+- The numeric check (`answers/numbers.py`) finds every number in the
+  answer and requires one of the numbers the writer was shown to round
+  to it at the precision it was written with. An answer that fails gets
+  one repair request naming the numbers; if it fails again, or the
+  model errors, the answer is the evidence summary itself, marked
+  `written_by: code`.
+- The check can't see numbers written as words, and a small number can
+  pass by matching a date or time in the summary. A number in a label
+  value counts as evidence.
+
 ## Safety rules by backend
 
 **Postgres**
