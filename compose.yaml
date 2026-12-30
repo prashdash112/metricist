@@ -1,0 +1,6 @@
+# Lets `docker compose --profile demo up` run from the repository root.
+# The services are defined in deploy/compose.yaml.
+name: metricist
+
+include:
+  - deploy/compose.yaml

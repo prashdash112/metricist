@@ -22,9 +22,10 @@ test:
 
 check: lint types test
 
-# Starts the demo databases and waits until they're seeded.
+# Starts the demo databases and waits until they're seeded. The metricist
+# service in the same profile is left out; tests run their own.
 demo-up:
-	$(COMPOSE) up -d --wait
+	$(COMPOSE) up -d --wait postgres prometheus
 
 # Stops them and deletes their data; the next demo-up seeds again.
 demo-down:

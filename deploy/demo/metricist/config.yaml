@@ -1,0 +1,45 @@
+# Config for the metricist service in the demo stack (compose profile
+# `demo`). The model is scripted: see fixtures.py.
+version: 1
+
+sources:
+  - name: app_db
+    kind: postgres
+    dsn: ${METRICIST_APP_DB_DSN}
+    tables:
+      - name: logins
+        time_column: occurred_at
+        columns: [occurred_at, user_id, success, method, region]
+      - name: users
+        time_column: created_at
+        columns:
+          - created_at
+          - plan
+          - region
+          - name: email
+            sensitive: true
+
+  - name: metrics
+    kind: prometheus
+    url: http://prometheus:9090
+    scrape_interval_seconds: 300
+    metrics:
+      - name: http_requests_total
+        labels: [service, method, status]
+      - name: http_request_duration_seconds
+        labels: [service, method]
+      - name: errors_total
+        labels: [service, kind]
+
+catalog:
+  path: /app/examples/catalog.example.yaml
+
+store:
+  path: /data/metricist.db
+
+planner:
+  timezone: UTC
+
+llm:
+  provider: fake
+  fixtures: /data/fixtures.json

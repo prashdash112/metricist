@@ -86,7 +86,41 @@ services:
       retries: 30
       start_period: 60s
 
+  # The server and CLI, with a scripted model. `make demo-up` doesn't
+  # start it; `docker compose --profile demo up` does.
+  metricist:
+    profiles: [demo]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: metricist:demo
+    depends_on:
+      postgres:
+        condition: service_healthy
+      prometheus:
+        condition: service_healthy
+    environment:
+      METRICIST_CONFIG: /demo/config.yaml
+      METRICIST_APP_DB_DSN: postgresql://metricist_ro:${DEMO_RO_PASSWORD:-changeme-local-only}@postgres:5432/app
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./demo/metricist:/demo:ro
+      - metricist-data:/data
+    entrypoint: ["sh", "/demo/start.sh"]
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz')
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
 volumes:
+  metricist-data:
   postgres-data:
   prometheus-input:
   prometheus-data:
