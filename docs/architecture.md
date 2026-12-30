@@ -371,6 +371,13 @@ comes back as `needs_clarification`, `needs_definition` or `unsupported`
 runs nothing. The response carries the plan, query, source, definition
 versions, duration and token use alongside the answer.
 
+**MCP server.** `metricist mcp` (`mcp/server.py`, on the official MCP
+SDK) serves `list_metrics`, `describe_metric`, `query` and `ask` over
+stdio or streamable HTTP. Each call authenticates an agent key (the
+stdio key from the environment, or the request's bearer token) and runs
+through the same query and ask services as the HTTP API, with entry
+point `mcp`. Human keys are refused. Details are in [`mcp.md`](mcp.md).
+
 **Audit log.** One `audit_records` row per execution attempt: when, the
 principal (and `on_behalf_of` for agents), the entry point, the plan as
 JSON, the definition versions, the status, the reason for a rejection or

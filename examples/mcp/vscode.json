@@ -1,0 +1,21 @@
+{
+  "servers": {
+    "metricist": {
+      "type": "stdio",
+      "command": "metricist",
+      "args": ["mcp", "--config", "/absolute/path/to/config.yaml"],
+      "env": {
+        "METRICIST_API_KEY": "${input:metricist-key}",
+        "METRICIST_APP_DB_DSN": "postgresql://metricist_ro:changeme-local-only@127.0.0.1:5433/app"
+      }
+    }
+  },
+  "inputs": [
+    {
+      "id": "metricist-key",
+      "type": "promptString",
+      "description": "Metricist agent key",
+      "password": true
+    }
+  ]
+}

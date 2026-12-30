@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "metricist": {
+      "command": "metricist",
+      "args": ["mcp", "--config", "/absolute/path/to/config.yaml"],
+      "env": {
+        "METRICIST_API_KEY": "mtr_replace-with-an-agent-key",
+        "METRICIST_APP_DB_DSN": "postgresql://metricist_ro:changeme-local-only@127.0.0.1:5433/app"
+      }
+    }
+  }
+}
