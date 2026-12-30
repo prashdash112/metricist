@@ -29,6 +29,18 @@ class Usage:
     cost_usd: float | None = None
 
 
+def total(spent: list[Usage]) -> Usage:
+    """Usage summed over several calls. The cost is known only if every one's is."""
+    costs = [u.cost_usd for u in spent]
+    return Usage(
+        input_tokens=sum(u.input_tokens for u in spent),
+        output_tokens=sum(u.output_tokens for u in spent),
+        cost_usd=None
+        if not costs or None in costs
+        else sum(c for c in costs if c is not None),
+    )
+
+
 @dataclass(frozen=True)
 class Completion:
     """What a provider returns: the raw text and what it cost."""

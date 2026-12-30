@@ -11,7 +11,6 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from importlib.resources import files
 from string import Template
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -29,7 +28,8 @@ from metricist.domain.plan import (
     Scalar,
 )
 from metricist.domain.time_range import TimeRange
-from metricist.llm.base import LLMProvider, Usage
+from metricist.llm import prompts
+from metricist.llm.base import LLMProvider, Usage, total
 from metricist.llm.errors import LLMInvalidOutput
 
 PROMPT_VERSION = "planner_v1"
@@ -38,11 +38,7 @@ MAX_QUESTION_CHARS = 1000
 MAX_ECHO_CHARS = 2000
 
 
-def _prompt(name: str) -> Template:
-    return Template(files("metricist.llm.prompts").joinpath(f"{name}.md").read_text())
-
-
-SYSTEM = _prompt(PROMPT_VERSION)
+SYSTEM = Template(prompts.load(PROMPT_VERSION))
 
 
 class DimensionFilter(BaseModel):
@@ -164,11 +160,11 @@ class Planner:
                 continue
             spent.append(generated.usage)
             try:
-                return self._interpret(generated.output, context, _total(spent))
+                return self._interpret(generated.output, context, total(spent))
             except InvalidAnswer as invalid:
                 raw = generated.output.model_dump_json()
                 problems = str(invalid)
-        raise PlanningFailed(_total(spent))
+        raise PlanningFailed(total(spent))
 
     def _system(self) -> str:
         now = self._clock().astimezone(self._timezone)
@@ -311,15 +307,4 @@ def _repair_prompt(prompt: str, raw: str, problems: str) -> str:
         f"{prompt}\n\nYour previous answer was:\n{raw[:MAX_ECHO_CHARS]}\n\n"
         f"It was not valid: {problems[:MAX_ECHO_CHARS]}\n"
         "Answer again, fixing these problems."
-    )
-
-
-def _total(spent: list[Usage]) -> Usage:
-    costs = [u.cost_usd for u in spent]
-    return Usage(
-        input_tokens=sum(u.input_tokens for u in spent),
-        output_tokens=sum(u.output_tokens for u in spent),
-        cost_usd=None
-        if not costs or None in costs
-        else sum(c for c in costs if c is not None),
     )
