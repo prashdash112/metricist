@@ -4,16 +4,24 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from metricist.app.ask import AskService
 from metricist.app.query import QueryService
+from metricist.catalog.context import ContextBuilder
+from metricist.catalog.loader import load_catalog
 from metricist.config import Config, PostgresSource
 from metricist.connectors.base import Connector
 from metricist.connectors.errors import ConnectorError
 from metricist.connectors.postgres import PostgresConnector
 from metricist.connectors.prometheus import PrometheusConnector
+from metricist.llm.base import LLMProvider
+from metricist.llm.factory import provider_from
+from metricist.llm.planner import Planner
+from metricist.llm.writer import AnswerWriter
 from metricist.policy import Policy
 from metricist.store.audit import AuditLog
 from metricist.store.db import check_current, create_engine, store_url
@@ -48,14 +56,18 @@ class Runtime:
     connectors: Mapping[str, Connector]
     keys: KeyStore
     queries: QueryService
+    # Only when a model and a catalog are configured.
+    asks: AskService | None = None
+    llm: LLMProvider | None = None
 
     @classmethod
     async def open(cls, config: Config) -> Runtime:
         """Connect to the app database and every source.
 
-        Raises StoreError if the app database isn't migrated. Sources that
-        are down are logged and retried on each query, so one outage
-        doesn't stop the server.
+        Raises StoreError if the app database isn't migrated, and
+        CatalogError or ValueError for a bad catalog or model config.
+        Sources that are down are logged and retried on each query, so one
+        outage doesn't stop the server.
         """
         engine = create_engine(store_url(config.store))
         try:
@@ -64,12 +76,31 @@ class Runtime:
             await engine.dispose()
             raise
         connectors = connectors_from(config)
+        queries = QueryService(Policy(config), connectors, AuditLog(engine))
+        llm: LLMProvider | None = None
+        asks: AskService | None = None
+        try:
+            if config.llm is not None and config.catalog.path is not None:
+                catalog = load_catalog(config.catalog.path, config)
+                llm = provider_from(config.llm)
+                timezone = ZoneInfo(config.planner.timezone)
+                asks = AskService(
+                    Planner(llm, ContextBuilder(catalog, config), timezone=timezone),
+                    AnswerWriter(llm, timezone=timezone),
+                    queries,
+                    catalog,
+                )
+        except Exception:
+            await engine.dispose()
+            raise
         await asyncio.gather(*(_discover(c) for c in connectors.values()))
         return cls(
             engine=engine,
             connectors=connectors,
             keys=KeyStore(engine),
-            queries=QueryService(Policy(config), connectors, AuditLog(engine)),
+            queries=queries,
+            asks=asks,
+            llm=llm,
         )
 
     def readiness_checks(self) -> dict[str, ReadinessCheck]:
@@ -80,6 +111,8 @@ class Runtime:
 
     async def close(self) -> None:
         await asyncio.gather(*(c.close() for c in self.connectors.values()))
+        if self.llm is not None:
+            await self.llm.close()
         await self.engine.dispose()
 
     async def _store_ready(self) -> bool:

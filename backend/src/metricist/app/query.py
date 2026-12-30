@@ -17,6 +17,7 @@ from metricist.connectors.errors import (
     InvalidPlan,
 )
 from metricist.domain.audit import AuditRecord, EntryPoint
+from metricist.domain.catalog import DefinitionRef
 from metricist.domain.evidence import Evidence
 from metricist.domain.plan import QueryPlan
 from metricist.domain.principal import Principal
@@ -58,7 +59,12 @@ class QueryService:
         self._clock = clock
 
     async def run(
-        self, plan: QueryPlan, principal: Principal, entry_point: EntryPoint
+        self,
+        plan: QueryPlan,
+        principal: Principal,
+        entry_point: EntryPoint,
+        *,
+        definitions: list[DefinitionRef] | None = None,
     ) -> Evidence:
         """Evidence for an allowed plan; QueryRejected or QueryFailed otherwise."""
         at = self._clock()
@@ -72,6 +78,7 @@ class QueryService:
                         "principal": principal,
                         "entry_point": entry_point,
                         "plan": plan,
+                        "definitions": definitions or [],
                         "status": status,
                         "reason": reason,
                         "duration_ms": (time.perf_counter() - started) * 1000,

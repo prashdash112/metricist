@@ -6,11 +6,14 @@ from fastapi import APIRouter, Body, Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from metricist.app.ask import AskRequest, AskResult
 from metricist.app.query import QueryFailed, QueryRejected
 from metricist.app.runtime import Runtime
 from metricist.domain.evidence import Evidence
 from metricist.domain.plan import QueryPlan
 from metricist.domain.principal import Principal
+from metricist.llm.errors import LLMError
+from metricist.llm.planner import PlanningFailed
 
 QUERY_PATH = "/api/v1/query"
 
@@ -22,6 +25,8 @@ STATUS = {
     "unavailable": 503,
     "too_large": 422,
 }
+# Model errors. The model is an upstream service, so most are a 502.
+LLM_STATUS = {"timeout": 504, "rate_limited": 429}
 
 
 class ApiError(Exception):
@@ -106,6 +111,35 @@ async def query(
     except QueryFailed as failed:
         raise ApiError(
             STATUS.get(failed.code, 502), failed.code, failed.message
+        ) from None
+
+
+@router.post("/ask", responses=ERROR_RESPONSES)
+async def ask(
+    body: Annotated[AskRequest, Body()],
+    caller: Annotated[Principal, Depends(principal)],
+    rt: Annotated[Runtime, Depends(runtime)],
+) -> AskResult:
+    """Answer a question in plain English, with the plan and query behind it."""
+    if rt.asks is None:
+        raise ApiError(
+            503, "not_configured", "asking needs `llm` and `catalog` in the config"
+        )
+    try:
+        return await rt.asks.ask(body.question, caller, "api")
+    except QueryRejected as rejected:
+        raise ApiError(403, "rejected", rejected.reason) from None
+    except QueryFailed as failed:
+        raise ApiError(
+            STATUS.get(failed.code, 502), failed.code, failed.message
+        ) from None
+    except PlanningFailed:
+        raise ApiError(
+            502, "planning_failed", "the model's answer was not a valid plan"
+        ) from None
+    except LLMError as error:
+        raise ApiError(
+            LLM_STATUS.get(error.code, 502), f"llm_{error.code}", error.message
         ) from None
 
 
