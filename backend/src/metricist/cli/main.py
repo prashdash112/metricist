@@ -11,15 +11,20 @@ from typing import Annotated, Literal
 import typer
 import uvicorn
 from pydantic import TypeAdapter, ValidationError
+from rich.console import Console
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 import metricist
+from metricist.app.ask import AskResult
 from metricist.app.query import QueryFailed, QueryRejected
 from metricist.app.runtime import Runtime
 from metricist.catalog.loader import CatalogError, load_catalog
+from metricist.cli.render import render
 from metricist.config import CONFIG_ENV, Config, ConfigError, load_config
 from metricist.domain.evidence import Evidence
 from metricist.domain.plan import QueryPlan
+from metricist.llm.errors import LLMError
+from metricist.llm.planner import PlanningFailed
 from metricist.store.db import (
     StoreError,
     check_current,
@@ -286,3 +291,51 @@ def query_command(
             await runtime.close()
 
     typer.echo(asyncio.run(run()).model_dump_json(indent=2))
+
+
+@app.command("ask")
+def ask_command(
+    config: ConfigPath,
+    question: Annotated[str, typer.Argument(help="The question, in quotes.")],
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Print the full result as JSON.")
+    ] = False,
+) -> None:
+    """Answer a question in plain English, with the query behind it.
+
+    Authenticates with the API key in METRICIST_API_KEY, like the HTTP API.
+    """
+    token = os.environ.get(API_KEY_ENV, "")
+    if not token:
+        raise _fail(f"set {API_KEY_ENV} to an API key from `metricist keys create`")
+    settings = _config(config)
+
+    async def run() -> AskResult:
+        try:
+            runtime = await Runtime.open(settings)
+        except (StoreError, CatalogError, ValueError) as exc:
+            raise _fail(str(exc)) from None
+        try:
+            caller = await runtime.keys.authenticate(token)
+            if caller is None:
+                raise _fail(f"{API_KEY_ENV} is not a valid API key")
+            if runtime.asks is None:
+                raise _fail("asking needs `llm` and `catalog` in the config")
+            try:
+                return await runtime.asks.ask(question, caller, "cli")
+            except QueryRejected as rejected:
+                raise _fail(f"rejected: {rejected.reason}") from None
+            except QueryFailed as failed:
+                raise _fail(f"{failed.code}: {failed.message}") from None
+            except PlanningFailed as failed:
+                raise _fail(str(failed)) from None
+            except LLMError as error:
+                raise _fail(f"model error ({error.code}): {error.message}") from None
+        finally:
+            await runtime.close()
+
+    result = asyncio.run(run())
+    if as_json:
+        typer.echo(result.model_dump_json(indent=2))
+    else:
+        render(result, Console())

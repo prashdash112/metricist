@@ -362,6 +362,15 @@ like. `metricist serve --config` opens the sources and the app database
 on startup, and `/readyz` then also checks each of them. Examples and
 error codes are in [`api.md`](api.md).
 
+**Ask API.** `POST /api/v1/ask` and `metricist ask` run the whole flow
+in `app/ask.py`: planner, then the same query service as `/query`, then
+the answer writer. The plan runs with the principal of the key, and its
+audit record names the definition it came from. A question the model
+can't turn into a plan is audited as rejected with no plan; one that
+comes back as `needs_clarification`, `needs_definition` or `unsupported`
+runs nothing. The response carries the plan, query, source, definition
+versions, duration and token use alongside the answer.
+
 **Audit log.** One `audit_records` row per execution attempt: when, the
 principal (and `on_behalf_of` for agents), the entry point, the plan as
 JSON, the definition versions, the status, the reason for a rejection or
