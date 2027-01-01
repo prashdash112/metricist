@@ -2,7 +2,10 @@
 name = "metricist"
 version = "0.1.0"
 description = "On-demand observability for people and AI agents."
+readme = "README.md"
 license = "Apache-2.0"
+# README, LICENSE and NOTICE here are symlinks to the repository root's.
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.14"
 dependencies = [
     "aiosqlite==0.22.1",
@@ -20,6 +23,21 @@ dependencies = [
     "typer==0.29.3",
     "uvicorn==0.55.0",
 ]
+
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: System Administrators",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: System :: Monitoring",
+]
+
+[project.urls]
+Homepage = "https://github.com/prashdash112/metricist"
+Documentation = "https://github.com/prashdash112/metricist/tree/main/docs"
+Issues = "https://github.com/prashdash112/metricist/issues"
+Changelog = "https://github.com/prashdash112/metricist/blob/main/CHANGELOG.md"
 
 [project.scripts]
 metricist = "metricist.cli.main:app"

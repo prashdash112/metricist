@@ -4,5 +4,8 @@
 !backend/uv.lock
 !backend/.python-version
 !backend/src/
+!README.md
+!LICENSE
+!NOTICE
 !examples/catalog.example.yaml
 **/__pycache__

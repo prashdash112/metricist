@@ -12,12 +12,12 @@ behalf of a named person.
 
 Status: pre-alpha, v0.1.0. Asking from the CLI, the HTTP API and MCP
 works; dashboards, a web UI and a definitions registry are planned. See
-[docs/ROADMAP.md](docs/ROADMAP.md).
+[docs/ROADMAP.md](https://github.com/prashdash112/metricist/blob/main/docs/ROADMAP.md).
 
 ## Quickstart
 
 You need Docker with Compose v2. The demo runs on synthetic data
-([deploy/demo/DATA.md](deploy/demo/DATA.md)) with a scripted model, so
+([deploy/demo/DATA.md](https://github.com/prashdash112/metricist/blob/main/deploy/demo/DATA.md)) with a scripted model, so
 no API key is needed.
 
 ```sh
@@ -91,15 +91,15 @@ clone:
 
 The agent gets `list_metrics`, `describe_metric`, `query` and `ask`, and
 every call is audited as the agent acting on your behalf. See
-[docs/mcp.md](docs/mcp.md) and [examples/mcp/](examples/mcp/) for other
+[docs/mcp.md](https://github.com/prashdash112/metricist/blob/main/docs/mcp.md) and [examples/mcp/](https://github.com/prashdash112/metricist/tree/main/examples/mcp/) for other
 clients and for HTTP.
 
 ### Use a real model and your own data
 
 Install with `pip install metricist`, or use the image
 `ghcr.io/prashdash112/metricist`. Copy
-[`examples/config.example.yaml`](examples/config.example.yaml) and
-[`examples/catalog.example.yaml`](examples/catalog.example.yaml). The
+[`examples/config.example.yaml`](https://github.com/prashdash112/metricist/blob/main/examples/config.example.yaml) and
+[`examples/catalog.example.yaml`](https://github.com/prashdash112/metricist/blob/main/examples/catalog.example.yaml). The
 config lists your sources and the only tables, columns, metrics and
 labels that may be queried; the catalog defines the metrics people can
 ask about. Set `llm` to `anthropic` or `openai` with your model ID and
@@ -124,14 +124,14 @@ metricist serve -c config.yaml
 - Every number in an answer is checked against the query result. Empty
   results say "insufficient data", never "all healthy".
 
-More in [docs/architecture.md](docs/architecture.md) and
-[docs/threat-model.md](docs/threat-model.md). The HTTP API is in
-[docs/api.md](docs/api.md) and the evals in [docs/evals.md](docs/evals.md).
+More in [docs/architecture.md](https://github.com/prashdash112/metricist/blob/main/docs/architecture.md) and
+[docs/threat-model.md](https://github.com/prashdash112/metricist/blob/main/docs/threat-model.md). The HTTP API is in
+[docs/api.md](https://github.com/prashdash112/metricist/blob/main/docs/api.md) and the evals in [docs/evals.md](https://github.com/prashdash112/metricist/blob/main/docs/evals.md).
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup.
+See [CONTRIBUTING.md](https://github.com/prashdash112/metricist/blob/main/CONTRIBUTING.md) for the development setup.
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Apache-2.0. See [LICENSE](https://github.com/prashdash112/metricist/blob/main/LICENSE) and [NOTICE](https://github.com/prashdash112/metricist/blob/main/NOTICE).
