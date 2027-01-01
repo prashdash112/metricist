@@ -112,6 +112,10 @@ metricist keys create -c config.yaml --name me --principal me
 metricist serve -c config.yaml
 ```
 
+[Connect your own data](https://github.com/prashdash112/metricist/blob/main/docs/connect-your-data.md)
+walks through it step by step: a read-only role, the config, the
+catalog, running in a container, and troubleshooting.
+
 ## How it stays safe
 
 - The model never writes a query. It picks a metric from the catalog
