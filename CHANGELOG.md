@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The container image is built for linux/arm64 as well as linux/amd64,
+  so it runs natively on Apple Silicon and ARM servers.
+
 ## [0.1.0] - 2026-12-30
 
 First release: ask questions about Postgres and Prometheus data from the
