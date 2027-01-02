@@ -69,8 +69,15 @@ What it is not:
 - An MCP server with `list_metrics`, `describe_metric`, `query` and `ask`.
 - Evals in CI with a deterministic fake model; live-model evals opt-in.
 
+### v0.1.1: packaging
+
+- The container image for arm64 (Apple Silicon, ARM servers) as well as
+  amd64.
+
 ### v0.2.0: dashboards, definitions and governance
 
+- `metricist init`: asks a few questions (sources, connection variables,
+  tables or metrics, model) and writes a starting config and catalog.
 - A metric definitions registry with a propose, confirm and version loop.
 - Follow-up questions in a conversation ("now split that by region"),
   including follow-ups that edit an open dashboard.
