@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2027-01-02
+
 ### Changed
 
 - The container image is built for linux/arm64 as well as linux/amd64,
@@ -52,5 +54,6 @@ CLI, the HTTP API and MCP, on a demo stack or your own sources.
 - A container image and a release workflow that publishes to PyPI and
   GHCR.
 
-[Unreleased]: https://github.com/prashdash112/metricist/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/prashdash112/metricist/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/prashdash112/metricist/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/prashdash112/metricist/releases/tag/v0.1.0

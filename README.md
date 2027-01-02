@@ -10,7 +10,7 @@ AI agents use the same path over MCP: the same policy checks, the same
 read-only queries and the same audit log, with each agent acting on
 behalf of a named person.
 
-Status: pre-alpha, v0.1.0. Asking from the CLI, the HTTP API and MCP
+Status: pre-alpha, v0.1.1. Asking from the CLI, the HTTP API and MCP
 works; dashboards, a web UI and a definitions registry are planned. See
 [docs/ROADMAP.md](https://github.com/prashdash112/metricist/blob/main/docs/ROADMAP.md).
 

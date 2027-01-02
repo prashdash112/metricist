@@ -237,16 +237,16 @@ references:
 ```sh
 docker run --rm -v "$PWD:/config:ro" -v metricist-data:/data \
   -e METRICIST_CONFIG=/config/config.yaml -e SHOP_DB_DSN -e METRICIST_LLM_API_KEY \
-  ghcr.io/prashdash112/metricist:v0.1.0 db upgrade
+  ghcr.io/prashdash112/metricist:v0.1.1 db upgrade
 docker run --rm -v "$PWD:/config:ro" -v metricist-data:/data \
   -e METRICIST_CONFIG=/config/config.yaml -e SHOP_DB_DSN -e METRICIST_LLM_API_KEY \
-  ghcr.io/prashdash112/metricist:v0.1.0 keys create --name me --principal me
+  ghcr.io/prashdash112/metricist:v0.1.1 keys create --name me --principal me
 
 docker run -d --name metricist -p 127.0.0.1:8000:8000 \
   -v "$PWD:/config:ro" -v metricist-data:/data \
   -e METRICIST_CONFIG=/config/config.yaml \
   -e SHOP_DB_DSN -e METRICIST_LLM_API_KEY \
-  ghcr.io/prashdash112/metricist:v0.1.0
+  ghcr.io/prashdash112/metricist:v0.1.1
 ```
 
 ## Troubleshooting
